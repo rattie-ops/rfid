@@ -57,6 +57,8 @@ class SimulatedReader : RfidReader {
 
     override fun stopInventory() { job?.cancel(); _busy.value = false }
 
+    override suspend fun resetSeenTags() = Unit
+
     override fun startLocate(epc: String, mask: String?) {
         if (_busy.value) return
         _busy.value = true

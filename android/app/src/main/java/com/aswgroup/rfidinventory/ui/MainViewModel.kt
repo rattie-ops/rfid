@@ -184,6 +184,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
 
     fun openSession(id: Long) = viewModelScope.launch {
         val s = dao.session(id) ?: return@launch
+        ctx.reader.resetSeenTags()   // the sled forgets tags reported in the previous count
         ctx.repo.open(id)
         _active.value = s
         _serverProgress.value = null
@@ -203,7 +204,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
 
     fun deleteSession(id: Long) = viewModelScope.launch { dao.deleteSession(id); dao.clearTags(id) }
 
-    fun clearCount() = viewModelScope.launch { stopReader(); ctx.repo.clear(); toast("Conteo limpiado") }
+    fun clearCount() = viewModelScope.launch { stopReader(); ctx.reader.resetSeenTags(); ctx.repo.clear(); toast("Conteo limpiado") }
 
     // ------------------------------------------------------------------ export
     fun export(kind: ExportKind, format: ExportFormat, dest: ExportDest, includeNoEan: Boolean) = viewModelScope.launch {
@@ -264,6 +265,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
 
     private suspend fun captureTags(ms: Long): List<Pair<String, Int>> {
         synchronized(encodeBuffer) { encodeBuffer.clear() }
+        ctx.reader.resetSeenTags()   // so a tag already seen (e.g. a retry on the same tag) is reported again
         capturing = true
         ctx.reader.startInventory()
         delay(ms)

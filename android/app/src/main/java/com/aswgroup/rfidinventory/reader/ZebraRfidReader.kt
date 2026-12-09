@@ -168,10 +168,9 @@ class ZebraRfidReader(private val context: Context) : RfidReader {
         r.Config.setStopTrigger(ti.StopTrigger)
         r.Actions.PreFilters.deleteAll()
         runCatching { r.Config.setBeeperVolume(BEEPER_VOLUME.QUIET_BEEP) }
-        // "Unique tag report" makes the sled report each EPC only once and remember it across inventories,
-        // so tags read in a previous count are never reported again. Another app or 123RFID may have left it
-        // ON (it is stored in the RFD40), so always switch it OFF: the app de-duplicates per count itself.
-        runCatching { r.Config.setUniqueTagReport(false) }.onFailure { Log.w(TAG, "setUniqueTagReport", it) }
+        // Unique Tag Report ON: within a count the sled reports each EPC only once (no repeated reads).
+        // Its memory survives between inventories, so it is reset at the start of every count (resetSeenTags).
+        resetUniqueTagReport(r)
         // Dynamic power optimization lowers power when few new tags are seen; off = more complete counts.
         runCatching { r.Config.setDPOState(DYNAMIC_POWER_OPTIMIZATION.DISABLE) }.onFailure { Log.w(TAG, "setDPOState", it) }
         // Start every inventory with an empty tag buffer in the SDK.
@@ -242,12 +241,26 @@ class ZebraRfidReader(private val context: Context) : RfidReader {
         val r = reader ?: return
         if (_busy.value) return
         locating = false
-        // Re-apply S0/S1 and clear the SDK buffer before each read, so nothing from an earlier count is filtered out.
-        runCatching { r.Actions.purgeTags() }
-        runCatching { applySingulation(r) }.onFailure { Log.w(TAG, "applySingulation", it) }
         runCatching { r.Actions.Inventory.perform() }
             .onSuccess { _busy.value = true }
             .onFailure { Log.e(TAG, "inventory.perform", it) }
+    }
+
+    /** Clears the sled's list of already-reported tags: turn Unique Tag Report off and on again + purge. */
+    private fun resetUniqueTagReport(r: RFIDReader) {
+        runCatching { r.Actions.purgeTags() }
+        runCatching { r.Config.setUniqueTagReport(false) }.onFailure { Log.w(TAG, "UTR off", it) }
+        runCatching { r.Config.setUniqueTagReport(true) }.onFailure { Log.w(TAG, "UTR on", it) }
+    }
+
+    override suspend fun resetSeenTags(): Unit = withContext(Dispatchers.IO) {
+        val r = reader ?: return@withContext
+        lock.withLock {
+            if (_busy.value) { runCatching { r.Actions.Inventory.stop() }; _busy.value = false }
+            resetUniqueTagReport(r)
+            Log.i(TAG, "Unique tag report reset")
+            Unit
+        }
     }
 
     override fun stopInventory() {

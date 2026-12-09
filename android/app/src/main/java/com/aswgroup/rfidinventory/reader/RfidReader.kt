@@ -38,6 +38,12 @@ interface RfidReader {
     suspend fun disconnect()
     fun applySettings(powerDbm: Int, mode: ReadMode)
 
+    /**
+     * Unique Tag Report is ON during a count (the sled reports each tag only once). Call this when a count
+     * starts or is cleared, so the sled forgets the tags of the previous count.
+     */
+    suspend fun resetSeenTags()
+
     fun startInventory()
     fun stopInventory()
 
