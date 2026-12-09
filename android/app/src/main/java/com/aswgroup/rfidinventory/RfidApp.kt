@@ -18,7 +18,7 @@ class RfidApp : Application() {
     val db by lazy { LocalDb.get(this) }
     val repo by lazy { CountRepository(db.dao()) }
 
-    @SuppressLint("HardwareIds")
+    @get:SuppressLint("HardwareIds")
     val deviceId: String by lazy { "TC22-" + (Secure.getString(contentResolver, Secure.ANDROID_ID) ?: "x").takeLast(6) }
 
     private var apiKey: String? = null
