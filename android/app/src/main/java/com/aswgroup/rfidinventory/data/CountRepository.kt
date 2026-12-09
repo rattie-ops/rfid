@@ -100,6 +100,8 @@ class CountRepository(private val dao: CountDao) {
 
     suspend fun clear() {
         val sid = sessionId ?: return
+        sessionId = null              // stop accepting reads while clearing
+        kotlinx.coroutines.delay(400) // let queued inserts finish so they are deleted too
         dao.clearTags(sid)
         open(sid)
     }

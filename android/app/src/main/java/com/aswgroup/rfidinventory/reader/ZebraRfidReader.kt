@@ -3,6 +3,7 @@ package com.aswgroup.rfidinventory.reader
 import android.content.Context
 import android.util.Log
 import com.zebra.rfid.api3.BEEPER_VOLUME
+import com.zebra.rfid.api3.DYNAMIC_POWER_OPTIMIZATION
 import com.zebra.rfid.api3.ENUM_TRANSPORT
 import com.zebra.rfid.api3.ENUM_TRIGGER_MODE
 import com.zebra.rfid.api3.HANDHELD_TRIGGER_EVENT_TYPE
@@ -167,6 +168,18 @@ class ZebraRfidReader(private val context: Context) : RfidReader {
         r.Config.setStopTrigger(ti.StopTrigger)
         r.Actions.PreFilters.deleteAll()
         runCatching { r.Config.setBeeperVolume(BEEPER_VOLUME.QUIET_BEEP) }
+        // "Unique tag report" makes the sled report each EPC only once and remember it across inventories,
+        // so tags read in a previous count are never reported again. Another app or 123RFID may have left it
+        // ON (it is stored in the RFD40), so always switch it OFF: the app de-duplicates per count itself.
+        runCatching { r.Config.setUniqueTagReport(false) }.onFailure { Log.w(TAG, "setUniqueTagReport", it) }
+        // Dynamic power optimization lowers power when few new tags are seen; off = more complete counts.
+        runCatching { r.Config.setDPOState(DYNAMIC_POWER_OPTIMIZATION.DISABLE) }.onFailure { Log.w(TAG, "setDPOState", it) }
+        // Start every inventory with an empty tag buffer in the SDK.
+        runCatching {
+            val ts = r.Config.tagStorageSettings
+            ts.discardTagsOnInventoryStop(true)
+            r.Config.setTagStorageSettings(ts)
+        }.onFailure { Log.w(TAG, "tagStorageSettings", it) }
         applyTo(r)
     }
 
@@ -183,6 +196,10 @@ class ZebraRfidReader(private val context: Context) : RfidReader {
             rf.setTari(0)
             r.Config.Antennas.setAntennaRfConfig(1, rf)
         }
+        applySingulation(r)
+    }
+
+    private fun applySingulation(r: RFIDReader) {
         val s = r.Config.Antennas.getSingulationControl(1)
         // S0 + target A: every tag answers every round (tags read in a previous count are always read again).
         // S1 + A/B flip: faster in dense areas, and alternating targets means no tag stays "already read".
@@ -225,6 +242,9 @@ class ZebraRfidReader(private val context: Context) : RfidReader {
         val r = reader ?: return
         if (_busy.value) return
         locating = false
+        // Re-apply S0/S1 and clear the SDK buffer before each read, so nothing from an earlier count is filtered out.
+        runCatching { r.Actions.purgeTags() }
+        runCatching { applySingulation(r) }.onFailure { Log.w(TAG, "applySingulation", it) }
         runCatching { r.Actions.Inventory.perform() }
             .onSuccess { _busy.value = true }
             .onFailure { Log.e(TAG, "inventory.perform", it) }
