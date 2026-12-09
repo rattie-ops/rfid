@@ -321,6 +321,7 @@ fun EncodeScreen(vm: MainViewModel) {
         Text("1. Escanee el código de barras del artículo (o escríbalo).")
         OutlinedTextField(
             ui.gtin, { vm.setEncodeGtin(it) }, label = { Text("EAN / UPC") }, singleLine = true,
+            supportingText = { Text("Si al código le faltan ceros adelante (11-13 dígitos), se agregan solos") },
             keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number, imeAction = ImeAction.Done),
             modifier = Modifier.fillMaxWidth().padding(vertical = 8.dp),
         )
@@ -365,7 +366,7 @@ fun SettingsScreen(vm: MainViewModel) {
         }
         Text("Modo de lectura")
         ReadMode.entries.forEach { m -> Choice(m.label, mode == m) { mode = m; s.readMode = m; vm.applyReaderSettings() } }
-        Text("Conteo rápido: cada etiqueta responde una vez (ideal para tiendas grandes). Releer todo: útil si limpia y vuelve a leer las mismas prendas enseguida.", fontSize = 12.sp, color = Color.Gray)
+        Text("Normal: lee todas las etiquetas siempre, aunque se hayan leído en otro conteo. Áreas densas: más rápido con miles de prendas juntas.", fontSize = 12.sp, color = Color.Gray)
         OutlinedButton(onClick = { vm.reconnect() }) { Text("Reconectar lector") }
 
         Section("Servidor (opcional)")

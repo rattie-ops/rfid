@@ -61,7 +61,7 @@ class ZebraRfidReader(private val context: Context) : RfidReader {
     @Volatile private var locating = false
     @Volatile private var wantConnected = false
     private var powerDbm = 30
-    private var mode = ReadMode.FAST_COUNT
+    private var mode = ReadMode.REREAD_ALL
 
     private val listener = object : RfidEventsListener {
         override fun eventReadNotify(e: RfidReadEvents?) {
@@ -184,8 +184,15 @@ class ZebraRfidReader(private val context: Context) : RfidReader {
             r.Config.Antennas.setAntennaRfConfig(1, rf)
         }
         val s = r.Config.Antennas.getSingulationControl(1)
-        s.setSession(if (mode == ReadMode.FAST_COUNT) SESSION.SESSION_S1 else SESSION.SESSION_S0)
-        s.Action.setInventoryState(INVENTORY_STATE.INVENTORY_STATE_A)
+        // S0 + target A: every tag answers every round (tags read in a previous count are always read again).
+        // S1 + A/B flip: faster in dense areas, and alternating targets means no tag stays "already read".
+        if (mode == ReadMode.FAST_COUNT) {
+            s.setSession(SESSION.SESSION_S1)
+            s.Action.setInventoryState(INVENTORY_STATE.INVENTORY_STATE_AB_FLIP)
+        } else {
+            s.setSession(SESSION.SESSION_S0)
+            s.Action.setInventoryState(INVENTORY_STATE.INVENTORY_STATE_A)
+        }
         s.Action.setSLFlag(SL_FLAG.SL_ALL)
         r.Config.Antennas.setSingulationControl(1, s)
     }

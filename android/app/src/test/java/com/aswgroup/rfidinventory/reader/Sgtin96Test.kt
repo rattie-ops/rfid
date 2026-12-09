@@ -60,4 +60,15 @@ class Sgtin96Test {
     @Test fun productMaskCoversHeaderPartitionPrefixAndItemOnly() {
         assertEquals("FF1FFFFFFFFFFFC000000000", Sgtin96.productMask())
     }
+
+    @Test fun addsMissingLeadingZeros() {
+        // UPC-A 012345678905 with its leading zero stripped by another system -> 11 digits
+        assertEquals("00012345678905", Sgtin96.normalizeGtin("12345678905"))
+        assertEquals("00012345678905", Sgtin96.normalizeGtin("012345678905"))
+        assertEquals("00012345678905", Sgtin96.normalizeGtin("0012345678905"))
+        assertEquals("0012345678905", Sgtin96.displayEan(Sgtin96.normalizeGtin("12345678905")!!))
+        assertNull(Sgtin96.normalizeGtin("12345678906"))      // wrong check digit
+        assertNull(Sgtin96.normalizeGtin("1234567"))          // too short
+        assertEquals(Sgtin96.encode("012345678905", 6, 5), Sgtin96.encode("12345678905", 6, 5))
+    }
 }

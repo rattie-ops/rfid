@@ -36,9 +36,13 @@ def gs1_check_digit(digits: str) -> int:
 
 
 def normalize_gtin(code: str) -> str:
-    """Return a GTIN-14 from a UPC-A (12), EAN-13 (13) or GTIN-14 string; validates the check digit."""
+    """Return a GTIN-14 from any code of 8-14 digits; validates the check digit.
+
+    Codes whose leading zeros were stripped by another system (e.g. 11 or 12 digits instead of 13)
+    are accepted: padding with zeros never changes the check digit.
+    """
     code = code.strip()
-    if not code.isdigit() or len(code) not in (8, 12, 13, 14):
+    if not code.isdigit() or not 8 <= len(code) <= 14:
         raise EpcError(f"Not a GTIN: {code!r}")
     gtin14 = code.zfill(14)
     if gs1_check_digit(gtin14[:-1]) != int(gtin14[-1]):

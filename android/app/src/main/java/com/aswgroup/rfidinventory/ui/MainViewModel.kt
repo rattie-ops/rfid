@@ -248,7 +248,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         when {
             t.length == 24 && t.all { it.isLetterOrDigit() } -> ctx.reader.startLocate(t.uppercase())
             // Any unit of this EAN: EPC with serial 0 + mask that ignores filter and serial.
-            Sgtin96.isValidGtin(t) -> ctx.reader.startLocate(Sgtin96.encode(t, settings.companyPrefixLength, 0), Sgtin96.productMask())
+            Sgtin96.isValidGtin(t) -> ctx.reader.startLocate(Sgtin96.encode(t, settings.companyPrefixLength, 0), Sgtin96.productMask())  // zeros added if missing
             else -> toast("Ingrese un EAN válido o un EPC de 24 caracteres")
         }
     }
@@ -275,10 +275,17 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
 
     /** Reads the closest tag, allocates the next SGTIN-96 for the EAN, writes it and verifies. */
     fun writeTag() = viewModelScope.launch {
-        val gtin = _encode.value.gtin
         if (_encode.value.working) return@launch
-        if (!Sgtin96.isValidGtin(gtin)) { _encode.update { it.copy(result = "EAN inválido", ok = false) }; return@launch }
-        _encode.update { it.copy(working = true, result = "Buscando etiqueta…", ok = null) }
+        val typed = _encode.value.gtin
+        // Codes of 11-13 digits whose leading zeros were stripped are completed with zeros automatically.
+        val gtin = Sgtin96.normalizeGtin(typed)
+        if (gtin == null) {
+            _encode.update { it.copy(result = "Código inválido: $typed\n(el dígito verificador no cuadra ni agregando ceros)", ok = false) }
+            return@launch
+        }
+        val ean = Sgtin96.displayEan(gtin)
+        val note = if (ean.length > typed.length) "Se agregaron ${ean.length - typed.length} cero(s): $ean\n" else ""
+        _encode.update { it.copy(working = true, result = "${note}Buscando etiqueta…", ok = null) }
         try {
             val seen = captureTags(1200)
             if (seen.isEmpty()) error("No se detectó ninguna etiqueta. Acérquela al lector.")
@@ -289,14 +296,14 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
                 ctx.api()?.let { api -> runCatching { api.nextEpcs(EncodeReq(gtin)).epcs.first() }.getOrNull() }
                     ?: Sgtin96.encode(gtin, settings.companyPrefixLength, settings.nextLocalSerials(gtin, 1).first)
             }
-            _encode.update { it.copy(result = "Grabando…") }
+            _encode.update { it.copy(result = "${note}Grabando…") }
             ctx.reader.writeEpc(current, newEpc).getOrThrow()
             val check = captureTags(800).map { it.first }
             if (newEpc !in check) error("Se grabó pero no se pudo verificar. Vuelva a leer la etiqueta.")
-            _encode.update { it.copy(working = false, ok = true, written = it.written + 1, result = "Grabada ✔\n$newEpc") }
+            _encode.update { it.copy(working = false, ok = true, written = it.written + 1, result = "${note}Grabada ✔  EAN $ean\n$newEpc") }
         } catch (e: Exception) {
             capturing = false
-            _encode.update { it.copy(working = false, ok = false, result = e.message ?: "Error al grabar") }
+            _encode.update { it.copy(working = false, ok = false, result = note + (e.message ?: "Error al grabar")) }
         }
     }
 

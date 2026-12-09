@@ -14,10 +14,13 @@ sealed class ReaderStatus {
 
 /** How tags answer repeated inventory rounds. */
 enum class ReadMode(val label: String) {
-    /** Session S1: each tag answers once, then stays quiet a few seconds. Fastest for full counts. */
-    FAST_COUNT("Conteo rápido (S1)"),
-    /** Session S0: every tag answers every round. Use to re-read tags that were just read. */
-    REREAD_ALL("Releer todo (S0)"),
+    /** Session S0: every tag answers every round. Always re-reads tags already read (default). */
+    REREAD_ALL("Normal – siempre relee todo (S0)"),
+    /**
+     * Session S1 alternating targets A/B: tags that just answered are skipped one round, then read again in the
+     * other target, so dense areas read faster but tags never get "stuck" as already read.
+     */
+    FAST_COUNT("Áreas densas (S1 A/B)"),
 }
 
 /**

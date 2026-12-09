@@ -28,8 +28,9 @@ class Settings(context: Context) {
         get() = prefs.getInt("power", 30)
         set(v) = prefs.edit().putInt("power", v).apply()
     var readMode: ReadMode
-        get() = runCatching { ReadMode.valueOf(str("mode", ReadMode.FAST_COUNT.name)) }.getOrDefault(ReadMode.FAST_COUNT)
-        set(v) = put("mode", v.name)
+        // New key so devices that had the old S1 default start on S0.
+        get() = runCatching { ReadMode.valueOf(str("readMode2", ReadMode.REREAD_ALL.name)) }.getOrDefault(ReadMode.REREAD_ALL)
+        set(v) = put("readMode2", v.name)
 
     // Server (optional)
     var serverUrl: String get() = str("server"); set(v) = put("server", v.trim())

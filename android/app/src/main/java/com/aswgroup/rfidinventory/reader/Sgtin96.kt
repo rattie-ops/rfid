@@ -43,11 +43,22 @@ object Sgtin96 {
         return (10 - sum % 10) % 10
     }
 
-    fun isValidGtin(code: String): Boolean {
-        if (code.isEmpty() || !code.all { it.isDigit() } || code.length !in setOf(8, 12, 13, 14)) return false
-        val g = code.padStart(14, '0')
-        return checkDigit(g.substring(0, 13)) == g[13] - '0'
+    /**
+     * Returns the GTIN-14 for a code of 8 to 14 digits, or null if the check digit is wrong.
+     * Leading zeros are added as needed, so codes whose zeros were stripped by another system
+     * (e.g. 11 or 12 digits instead of 13) are accepted: padding with zeros never changes the check digit.
+     */
+    fun normalizeGtin(code: String): String? {
+        val d = code.trim()
+        if (d.length !in 8..14 || !d.all { it.isDigit() }) return null
+        val g = d.padStart(14, '0')
+        return if (checkDigit(g.substring(0, 13)) == g[13] - '0') g else null
     }
+
+    fun isValidGtin(code: String): Boolean = normalizeGtin(code) != null
+
+    /** EAN-13 to show the user: GTIN-14 without its leading 0, or the GTIN-14 for case codes. */
+    fun displayEan(gtin14: String): String = if (gtin14.startsWith("0")) gtin14.substring(1) else gtin14
 
     /** Returns null when the EPC is not a valid SGTIN-96. */
     fun decode(epcHex: String): Decoded? {
@@ -74,10 +85,9 @@ object Sgtin96 {
 
     /** Builds a 24-hex-char SGTIN-96 EPC from a GTIN (8/12/13/14 digits), the GS1 company prefix length (6..12) and a serial. */
     fun encode(gtin: String, companyPrefixLength: Int, serial: Long, filter: Int = 1): String {
-        require(isValidGtin(gtin)) { "GTIN inválido: $gtin" }
+        val g = requireNotNull(normalizeGtin(gtin)) { "GTIN inválido: $gtin" }
         require(companyPrefixLength in 6..12) { "Largo de prefijo debe ser 6..12" }
         require(serial in 0..MAX_SERIAL) { "Serial fuera de rango" }
-        val g = gtin.padStart(14, '0')
         val partition = 12 - companyPrefixLength
         val p = PARTITIONS[partition]
         val cp = BigInteger(g.substring(1, 1 + companyPrefixLength))

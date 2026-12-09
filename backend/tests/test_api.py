@@ -84,3 +84,9 @@ def test_encode_next_allocates_serials():
     assert serials == [1, 2, 3]
     info = client.get(f"/api/epc/{b[0]}").json()
     assert info["gtin"] == "07501234001014" and info["product"]["sku"] == "TEE-S"
+
+
+def test_missing_leading_zeros_are_added():
+    assert epclib.normalize_gtin("12345678905") == "00012345678905"
+    assert epclib.normalize_gtin("012345678905") == "00012345678905"
+    assert epclib.encode_sgtin96("12345678905", 6, 5) == epclib.encode_sgtin96("012345678905", 6, 5)
