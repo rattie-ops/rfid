@@ -77,7 +77,7 @@ fun App(vm: MainViewModel) {
                 Column(horizontalAlignment = Alignment.CenterHorizontally) {
                     Text(
                         when (screen) {
-                            Screen.HOME -> "Inventario RFID"
+                            Screen.HOME -> "ASW-RFID"
                             Screen.COUNT -> active?.name ?: "Conteo"
                             Screen.LOCATE -> "Buscar artículo"
                             Screen.ENCODE -> "Grabar etiquetas"
