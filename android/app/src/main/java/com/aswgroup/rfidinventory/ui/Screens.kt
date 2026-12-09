@@ -162,6 +162,7 @@ fun CountScreen(vm: MainViewModel) {
     val zone by vm.zone.collectAsState()
     val progress by vm.serverProgress.collectAsState()
     val syncError by vm.syncError.collectAsState()
+    val showUid by vm.showUid.collectAsState()
     var showExport by remember { mutableStateOf(false) }
     var confirmClear by remember { mutableStateOf(false) }
     var power by remember { mutableFloatStateOf(vm.settings.powerDbm.toFloat()) }
@@ -200,20 +201,44 @@ fun CountScreen(vm: MainViewModel) {
             Text("Potencia ${power.toInt()} dBm", fontSize = 13.sp, modifier = Modifier.width(120.dp))
             Slider(value = power, onValueChange = { power = it }, onValueChangeFinished = { vm.setPower(power.toInt()) }, valueRange = 10f..30f, modifier = Modifier.weight(1f))
         }
-        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            OutlinedButton(onClick = { showExport = true }, modifier = Modifier.weight(1f)) { Text("Exportar") }
-            OutlinedButton(onClick = { confirmClear = true }, modifier = Modifier.weight(1f)) { Text("Limpiar") }
+        val pad = androidx.compose.foundation.layout.PaddingValues(horizontal = 10.dp)
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+            OutlinedButton(onClick = { showExport = true }, contentPadding = pad, modifier = Modifier.weight(1f)) { Text("Exportar", maxLines = 1) }
+            OutlinedButton(onClick = { confirmClear = true }, contentPadding = pad, modifier = Modifier.weight(1f)) { Text("Limpiar", maxLines = 1) }
+            // EAN <-> UID switch
+            Text("EAN", fontWeight = FontWeight.Medium, color = if (showUid) Color.Gray else MaterialThemePrimary(),
+                modifier = Modifier.clickable { vm.setShowUid(false) })
+            Switch(checked = showUid, onCheckedChange = { vm.setShowUid(it) })
+            Text("UID", fontWeight = FontWeight.Medium, color = if (showUid) MaterialThemePrimary() else Color.Gray,
+                modifier = Modifier.clickable { vm.setShowUid(true) })
         }
         HorizontalDivider(Modifier.padding(vertical = 8.dp))
-        Row { Text("EAN", fontWeight = FontWeight.SemiBold, modifier = Modifier.weight(1f)); Text("Cant.", fontWeight = FontWeight.SemiBold) }
-        Text("Toque un EAN para buscarlo", fontSize = 11.sp, color = Color.Gray)
-        LazyColumn(Modifier.weight(1f)) {
-            items(live.byEan, key = { it.first }) { (ean, qty) ->
-                Row(Modifier.fillMaxWidth().clickable { vm.locateFromEan(ean) }.padding(vertical = 7.dp)) {
-                    Text(ean, fontFamily = FontFamily.Monospace, modifier = Modifier.weight(1f))
-                    Text("$qty", fontWeight = FontWeight.SemiBold)
+        if (!showUid) {
+            Row { Text("EAN", fontWeight = FontWeight.SemiBold, modifier = Modifier.weight(1f)); Text("Cant.", fontWeight = FontWeight.SemiBold) }
+            Text("Toque un EAN para buscarlo", fontSize = 11.sp, color = Color.Gray)
+            LazyColumn(Modifier.weight(1f)) {
+                items(live.byEan, key = { it.first }) { (ean, qty) ->
+                    Row(Modifier.fillMaxWidth().clickable { vm.locateFromEan(ean) }.padding(vertical = 7.dp)) {
+                        Text(ean, fontFamily = FontFamily.Monospace, modifier = Modifier.weight(1f))
+                        Text("$qty", fontWeight = FontWeight.SemiBold)
+                    }
+                    HorizontalDivider(color = Color(0xFFEEEEEE))
                 }
-                HorizontalDivider(color = Color(0xFFEEEEEE))
+            }
+        } else {
+            val uids = live.uids.asReversed()   // most recent first
+            Row { Text("UID (serial RFID)", fontWeight = FontWeight.SemiBold, modifier = Modifier.weight(1f)); Text("EAN", fontWeight = FontWeight.SemiBold) }
+            Text("${uids.size} UID · más recientes primero · toque uno para buscarlo", fontSize = 11.sp, color = Color.Gray)
+            LazyColumn(Modifier.weight(1f)) {
+                items(uids.size, key = { uids[it].first }) { i ->
+                    val (epc, gtin) = uids[i]
+                    Row(Modifier.fillMaxWidth().clickable { vm.locateFromUid(epc) }.padding(vertical = 6.dp), verticalAlignment = Alignment.CenterVertically) {
+                        Text(epc, fontFamily = FontFamily.Monospace, fontSize = 13.sp, modifier = Modifier.weight(1f), maxLines = 1)
+                        if (gtin == null) Text("SIN EAN", fontFamily = FontFamily.Monospace, fontSize = 13.sp, color = Red)
+                        else Text(if (gtin.startsWith("0")) gtin.substring(1) else gtin, fontFamily = FontFamily.Monospace, fontSize = 13.sp)
+                    }
+                    HorizontalDivider(color = Color(0xFFEEEEEE))
+                }
             }
         }
     }

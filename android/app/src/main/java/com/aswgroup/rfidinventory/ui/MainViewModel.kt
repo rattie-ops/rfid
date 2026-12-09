@@ -237,6 +237,16 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     // ------------------------------------------------------------------ locate
     fun setLocateTarget(t: String, label: String = t) = _locate.update { it.copy(target = t.trim(), targetLabel = label, proximity = 0) }
 
+    /** Count screen list: false = grouped by EAN, true = one row per UID (EPC). */
+    private val _showUid = MutableStateFlow(false)
+    val showUid = _showUid.asStateFlow()
+    fun setShowUid(on: Boolean) { _showUid.value = on }
+
+    fun locateFromUid(epc: String) {
+        setLocateTarget(epc, "UID $epc")
+        go(Screen.LOCATE)
+    }
+
     fun locateFromEan(ean: String) {
         setLocateTarget(ean, "EAN $ean")
         go(Screen.LOCATE)

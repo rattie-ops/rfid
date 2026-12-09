@@ -21,6 +21,7 @@ data class LiveCount(
     val readsPerSec: Int = 0,
     val withoutEan: Int = 0,
     val byEan: List<Pair<String, Int>> = emptyList(),   // EAN (or GTIN-14) -> units, largest first
+    val uids: List<Pair<String, String?>> = emptyList(), // every unique EPC (UID) with its GTIN-14, in read order
 )
 
 /**
@@ -33,6 +34,7 @@ class CountRepository(private val dao: CountDao) {
     private val byEan = ConcurrentHashMap<String, AtomicInteger>()
     private val withoutEan = AtomicInteger(0)
     private val total = AtomicInteger(0)
+    private val order = ArrayList<Pair<String, String?>>()   // EPC -> GTIN-14, in the order first read
     private val writes = Channel<List<TagRow>>(Channel.UNLIMITED)
 
     @Volatile var sessionId: Long? = null; private set
@@ -54,8 +56,9 @@ class CountRepository(private val dao: CountDao) {
     suspend fun open(id: Long) {
         sessionId = id
         seen.clear(); byEan.clear(); withoutEan.set(0); total.set(0); lastTotal = 0
-        dao.gtins(id).forEach { addGtin(it) }
-        seen.addAll(dao.epcs(id))
+        val rows = dao.tags(id)
+        synchronized(order) { order.clear(); rows.forEach { order.add(it.epc to it.gtin) } }
+        rows.forEach { addGtin(it.gtin); seen.add(it.epc) }
         publish(force = true)
     }
 
@@ -72,6 +75,7 @@ class CountRepository(private val dao: CountDao) {
             if (seen.add(epc)) {
                 val gtin = Sgtin96.decode(epc)?.gtin14
                 addGtin(gtin)
+                synchronized(order) { order.add(epc to gtin) }
                 fresh += TagRow(sessionId = sid, epc = epc, gtin = gtin, zoneId = zoneId, zoneCode = zoneCode, rssi = t.rssi)
             }
         }
@@ -89,7 +93,11 @@ class CountRepository(private val dao: CountDao) {
         val t = total.get()
         val dt = (now - lastTick).coerceAtLeast(1)
         val rate = if (dt >= 1000 || force) ((t - lastTotal) * 1000 / dt).toInt().also { lastTotal = t; lastTick = now } else _live.value.readsPerSec
+        val uids = synchronized(order) {
+            if (order.size == _live.value.uids.size && !force) _live.value.uids else ArrayList(order)
+        }
         _live.value = LiveCount(
+            uids = uids,
             unique = seen.size,
             totalReads = t,
             readsPerSec = rate,
