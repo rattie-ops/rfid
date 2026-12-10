@@ -1,9 +1,9 @@
 import { useEffect, useMemo, useState } from "react";
-import { CountSession, DEMO, DashRow, Product, Result, Site, downloadResults, get, post, upload } from "./api";
+import { CountSession, DEMO, DashRow, HistoryRow, Product, Result, Site, download, get, patch, post, upload } from "./api";
 import Logo from "./Logo";
 import DownloadApp from "./DownloadApp";
 
-// ------------------------------------------------------------------ helpers
+// ------------------------------------------------------------------ tiny hash router
 function useRoute() {
   const [hash, setHash] = useState(location.hash || "#/");
   useEffect(() => {
@@ -34,9 +34,14 @@ function useLoad<T>(path: string | null, deps: unknown[] = [], pollMs?: number) 
 const ask = (m: string) => { try { return window.self !== window.top ? true : confirm(m); } catch { return true; } };
 
 const fmt = (d: string | null) => (d ? new Date(d).toLocaleString("es-PA") : "—");
-const STATUS: Record<string, string> = { open: "abierta", counting: "contando", closed: "cerrada", approved: "aprobada", posted: "enviada" };
+const STATUS: Record<string, string> = { open: "abierto", counting: "contando", closed: "cerrado", approved: "aprobado", posted: "enviado" };
 const TYPE: Record<string, string> = { store: "tienda", warehouse: "bodega" };
 const SYSTEM: Record<string, string> = { csv: "CSV", oracle_wms: "Oracle WMS", retail_pro: "Retail Pro" };
+const ean = (g: string) => (g.startsWith("0") ? g.slice(1) : g);
+/** Downloads; in the embedded preview downloads are blocked, so it just explains. */
+const save = (p: string, name: string, onErr: (m: string) => void) =>
+  window.self !== window.top ? onErr("En esta vista previa no se pueden descargar archivos; en GitHub Pages o en el servidor sí.")
+    : download(p, name).catch((e) => onErr(String(e.message)));
 
 function Status({ s }: { s: string }) {
   return <span className={`badge st-${s}`}>{STATUS[s] ?? s}</span>;
@@ -60,7 +65,7 @@ function Dashboard() {
             <h3>{r.site}</h3>
             <div className="big">{r.last_accuracy_pct == null ? "—" : `${r.last_accuracy_pct}%`}</div>
             <div className="muted">exactitud del último conteo · {fmt(r.last_count)}</div>
-            <div>{r.open_sessions} sesión(es) abierta(s)</div>
+            <div>{r.open_sessions} conteo(s) abierto(s)</div>
           </div>
         ))}
       </div>
@@ -80,19 +85,19 @@ function Sessions() {
   const create = async () => {
     try {
       const { id } = await post<{ id: number }>("/sessions", { site_id: siteId, name: name || `Conteo ${new Date().toLocaleDateString("es-PA")}`, zone_ids: zones });
-      location.hash = `#/sessions/${id}`;
+      location.hash = `#/conteos/${id}`;
     } catch (e) { setErr(String((e as Error).message)); }
   };
 
   return (
     <>
-      <h1>Sesiones de conteo</h1>
+      <h1>Conteos</h1>
       <div className="panel row">
         <select value={siteId} onChange={(e) => { setSiteId(Number(e.target.value) || ""); setZones([]); }}>
-          <option value="">Sitio…</option>
+          <option value="">Tienda / bodega…</option>
           {sites.data?.map((s) => <option key={s.id} value={s.id}>{s.code} — {s.name}</option>)}
         </select>
-        <input placeholder="Nombre de la sesión" value={name} onChange={(e) => setName(e.target.value)} />
+        <input placeholder="Nombre del conteo" value={name} onChange={(e) => setName(e.target.value)} />
         {site && site.zones.length > 0 && (
           <span className="zones">
             {site.zones.map((z) => (
@@ -105,14 +110,14 @@ function Sessions() {
             <span className="muted">(ninguna = todo el sitio)</span>
           </span>
         )}
-        <button disabled={!siteId} onClick={create}>Nueva sesión</button>
+        <button disabled={!siteId} onClick={create}>Nuevo conteo</button>
       </div>
       <Err msg={err ?? sessions.error} />
       <table>
-        <thead><tr><th>#</th><th>Nombre</th><th>Sitio</th><th>Estado</th><th className="num">EPC únicos</th><th className="num">Esperado</th><th className="num">Avance</th><th>Creada</th></tr></thead>
+        <thead><tr><th>#</th><th>Nombre</th><th>Sitio</th><th>Estado</th><th className="num">EPC únicos</th><th className="num">Esperado</th><th className="num">Avance</th><th>Creado</th></tr></thead>
         <tbody>
           {sessions.data?.map((s) => (
-            <tr key={s.id} className="link" onClick={() => (location.hash = `#/sessions/${s.id}`)}>
+            <tr key={s.id} className="link" onClick={() => (location.hash = `#/conteos/${s.id}`)}>
               <td>{s.id}</td><td>{s.name}</td><td>{s.site}</td><td><Status s={s.status} /></td>
               <td className="num">{s.unique_epcs}</td><td className="num">{s.expected_units}</td>
               <td className="num">{s.progress_pct == null ? "—" : `${s.progress_pct}%`}</td><td>{fmt(s.created_at)}</td>
@@ -135,7 +140,6 @@ function SessionDetail({ id }: { id: number }) {
   const [err, setErr] = useState<string | null>(null);
   const [filter, setFilter] = useState("");
 
-  // eslint-disable-next-line @typescript-eslint/no-explicit-any
   const act = async (fn: () => Promise<unknown>, ok: (r: any) => string) => {
     setErr(null);
     try { const r = await fn(); setMsg(ok(r)); sess.reload(); results.reload(); } catch (e) { setErr(String((e as Error).message)); }
@@ -150,9 +154,9 @@ function SessionDetail({ id }: { id: number }) {
   if (!s) return <Err msg={sess.error} />;
   return (
     <>
-      <a href="#/sessions">← Sesiones</a>
+      <a href="#/conteos">← Conteos</a>
       <h1>{s.name} <Status s={s.status} /></h1>
-      <div className="muted">{s.site} · origen: {SYSTEM[s.site_system] ?? s.site_system} · creada {fmt(s.created_at)} · cerrada {fmt(s.closed_at)}</div>
+      <div className="muted">{s.site} · origen: {SYSTEM[s.site_system] ?? s.site_system} · creado {fmt(s.created_at)} · cerrado {fmt(s.closed_at)}</div>
 
       <div className="cards">
         <div className="card"><div className="muted">EPC únicos leídos</div><div className="big">{s.unique_epcs}</div></div>
@@ -170,20 +174,17 @@ function SessionDetail({ id }: { id: number }) {
               <input type="file" accept=".csv" hidden onChange={(e) => e.target.files?.[0] && act(() => upload(`/sessions/${id}/expected/import`, e.target.files![0]), (r) => `Cargadas ${r.lines} líneas, ${r.unmatched_count} artículo(s) sin coincidencia`)} />
             </label>
             {s.site_system !== "csv" && <button className="secondary" onClick={() => act(() => post(`/sessions/${id}/expected/pull`), (r) => `Traídas ${r.lines} líneas de ${SYSTEM[s.site_system]}`)}>Traer esperado de {SYSTEM[s.site_system] ?? s.site_system}</button>}
-            <button onClick={() => ask("¿Cerrar la sesión y conciliar?") && act(() => post(`/sessions/${id}/close`), (r) => `Conciliado: exactitud ${r.accuracy_pct ?? "—"}%, sobrantes ${r.over}, faltantes ${r.under}`)}>Cerrar y conciliar</button>
+            <button onClick={() => ask("¿Cerrar el conteo y conciliar?") && act(() => post(`/sessions/${id}/close`), (r) => `Conciliado: exactitud ${r.accuracy_pct ?? "—"}%, sobrantes ${r.over}, faltantes ${r.under}`)}>Cerrar y conciliar</button>
           </>
         )}
         {s.status === "closed" && (
           <>
-            <button className="secondary" onClick={() => act(() => post(`/sessions/${id}/reopen`), () => "Reabierta para recontar")}>Reabrir para recontar</button>
-            <button onClick={() => ask("¿Aprobar todas las diferencias?") && act(() => post(`/sessions/${id}/approve`, { user: "web" }), () => "Aprobada")}>Aprobar</button>
+            <button className="secondary" onClick={() => act(() => post(`/sessions/${id}/reopen`), () => "Reabierto para recontar")}>Reabrir para recontar</button>
+            <button onClick={() => ask("¿Aprobar todas las diferencias?") && act(() => post(`/sessions/${id}/approve`, { user: "web" }), () => "Aprobado")}>Aprobar</button>
           </>
         )}
         {s.status === "approved" && <button onClick={() => act(() => post(`/sessions/${id}/post`), (r) => r.message ?? r.filename ?? `Enviado (${r.status_code ?? "ok"})`)}>Enviar a {SYSTEM[s.site_system] ?? s.site_system}</button>}
-        {showResults && <button className="secondary" onClick={() => {
-          if (window.self !== window.top) setMsg("En esta vista previa no se pueden descargar archivos; en GitHub Pages o en el servidor sí.");
-          else downloadResults(id);
-        }}>Exportar CSV</button>}
+        {showResults && <button className="secondary" onClick={() => save(`/sessions/${id}/results.csv`, `conteo_${id}.csv`, setErr)}>Exportar CSV</button>}
       </div>
       {msg && <div className="ok">{msg}</div>}
       <Err msg={err} />
@@ -193,7 +194,7 @@ function SessionDetail({ id }: { id: number }) {
           <div className="row">
             <h2>Resultados</h2>
             <label><input type="checkbox" checked={onlyVar} onChange={(e) => setOnlyVar(e.target.checked)} /> solo diferencias</label>
-            <input placeholder="Filtrar SKU / GTIN / zona" value={filter} onChange={(e) => setFilter(e.target.value)} />
+            <input placeholder="Filtrar SKU / EAN / zona" value={filter} onChange={(e) => setFilter(e.target.value)} />
             <span className="muted">esperado {totals.e} · contado {totals.c} · <span className="pos">+{totals.o}</span> · <span className="neg">−{totals.u}</span></span>
           </div>
           <table>
@@ -201,13 +202,11 @@ function SessionDetail({ id }: { id: number }) {
             <tbody>
               {rows.map((r) => (
                 <tr key={r.id}>
-                  <td>{r.zone ?? ""}</td><td>{r.sku ?? "?"}</td><td>{r.description}</td><td>{r.color}</td><td>{r.size}</td>
-                  <td className="mono">{r.gtin.startsWith("0") ? r.gtin.slice(1) : r.gtin}</td>
+                  <td>{r.zone ?? ""}</td><td>{r.sku ?? "?"}</td><td>{r.description}</td><td>{r.color}</td><td>{r.size}</td><td className="mono">{ean(r.gtin)}</td>
                   <td className="num">{r.expected}</td><td className="num">{r.counted}</td>
                   <td className={`num ${r.variance > 0 ? "pos" : r.variance < 0 ? "neg" : ""}`}>{r.variance > 0 ? `+${r.variance}` : r.variance}</td>
                 </tr>
               ))}
-              {rows.length === 0 && <tr><td colSpan={9} className="muted">Sin diferencias 🎉</td></tr>}
             </tbody>
           </table>
         </>
@@ -218,13 +217,15 @@ function SessionDetail({ id }: { id: number }) {
 
 function Sites() {
   const sites = useLoad<Site[]>("/sites");
-  const [f, setF] = useState({ code: "", name: "", type: "store", system: "csv", external_id: "" });
+  const [f, setF] = useState({ code: "", name: "", type: "store", system: "csv", external_id: "", country: "", brand: "" });
+  const [edit, setEdit] = useState<Record<number, { country: string; brand: string }>>({});
+  const [msg, setMsg] = useState<string | null>(null);
   const [zone, setZone] = useState<Record<number, { code: string; name: string }>>({});
   const [err, setErr] = useState<string | null>(null);
   const run = async (fn: () => Promise<unknown>) => { setErr(null); try { await fn(); sites.reload(); } catch (e) { setErr(String((e as Error).message)); } };
   return (
     <>
-      <h1>Sitios y zonas</h1>
+      <h1>Tiendas, bodegas y zonas</h1>
       <div className="panel row">
         <input placeholder="Código" value={f.code} onChange={(e) => setF({ ...f, code: e.target.value })} />
         <input placeholder="Nombre" value={f.name} onChange={(e) => setF({ ...f, name: e.target.value })} />
@@ -233,12 +234,35 @@ function Sites() {
           <option value="csv">CSV (manual)</option><option value="oracle_wms">Oracle WMS</option><option value="retail_pro">Retail Pro</option>
         </select>
         <input placeholder="Código de bodega / nº de tienda" value={f.external_id} onChange={(e) => setF({ ...f, external_id: e.target.value })} />
-        <button disabled={!f.code || !f.name} onClick={() => run(() => post("/sites", { ...f, external_id: f.external_id || null }))}>Agregar sitio</button>
+        <input placeholder="País" value={f.country} onChange={(e) => setF({ ...f, country: e.target.value })} />
+        <input placeholder="Marca" value={f.brand} onChange={(e) => setF({ ...f, brand: e.target.value })} />
+        <button disabled={!f.code || !f.name} onClick={() => run(() => post("/sites", { ...f, external_id: f.external_id || null, country: f.country || null, brand: f.brand || null }))}>Agregar sitio</button>
       </div>
+      {msg && <div className="ok">{msg}</div>}
       <Err msg={err ?? sites.error} />
       {sites.data?.map((s) => (
         <div className="panel" key={s.id}>
-          <h3>{s.code} — {s.name} <span className="muted">({TYPE[s.type] ?? s.type}, {SYSTEM[s.system] ?? s.system}{s.external_id ? `, ${s.external_id}` : ""})</span></h3>
+          <h3>{s.code} — {s.name} <span className="muted">({TYPE[s.type] ?? s.type}, {SYSTEM[s.system] ?? s.system}{s.external_id ? `, ${s.external_id}` : ""}{s.country ? ` · ${s.country}` : ""}{s.brand ? ` · ${s.brand}` : ""})</span></h3>
+          <div className="row">
+            <input placeholder="País" value={edit[s.id]?.country ?? s.country ?? ""} onChange={(e) => setEdit({ ...edit, [s.id]: { country: e.target.value, brand: edit[s.id]?.brand ?? s.brand ?? "" } })} />
+            <input placeholder="Marca" value={edit[s.id]?.brand ?? s.brand ?? ""} onChange={(e) => setEdit({ ...edit, [s.id]: { country: edit[s.id]?.country ?? s.country ?? "", brand: e.target.value } })} />
+            <button className="secondary" disabled={!edit[s.id]} onClick={() => run(async () => {
+              await patch(`/sites/${s.id}`, { country: edit[s.id].country || null, brand: edit[s.id].brand || null });
+              const { [s.id]: _done, ...rest } = edit; setEdit(rest);
+            })}>Guardar país / marca</button>
+            {s.system === "csv" && (
+              <label className="button secondary" title="CSV: item, qty. Es el inventario esperado del Conteo Inventario de la app">Importar inventario de la tienda (CSV)
+                <input type="file" accept=".csv" hidden onChange={(e) => {
+                  const file = e.target.files?.[0]; if (!file) return;
+                  run(async () => {
+                    const r = await upload<{ lines: number; units: number; unmatched_count: number }>(`/sites/${s.id}/stock/import`, file);
+                    setMsg(`${s.name}: ${r.units} piezas en ${r.lines} EAN cargadas${r.unmatched_count ? `, ${r.unmatched_count} artículo(s) no encontrados` : ""}`);
+                  });
+                  e.target.value = "";
+                }} />
+              </label>
+            )}
+          </div>
           <div className="chips">{s.zones.map((z) => <span className="chip" key={z.id} title={z.name}>{z.code}</span>)}</div>
           <div className="row">
             <input placeholder="Código de zona / ubicación" value={zone[s.id]?.code ?? ""} onChange={(e) => setZone({ ...zone, [s.id]: { ...zone[s.id], code: e.target.value } })} />
@@ -268,7 +292,7 @@ function Products() {
             setMsg(`Importados ${r.imported}. ${r.errors.length ? "Errores: " + r.errors.join("; ") : ""}`); list.reload();
           }} />
         </label>
-        <span className="muted">columnas: gtin, sku, style, color, size, description, oracle_item, retailpro_upc</span>
+        <span className="muted">columnas: gtin, sku, style, color, size, description, oracle_item, retailpro_upc, category (categoría para el Conteo Inventario de la app)</span>
       </div>
       {msg && <div className="ok">{msg}</div>}
       <div className="panel row">
@@ -278,9 +302,65 @@ function Products() {
       </div>
       <input placeholder="Buscar SKU / EAN / descripción" value={q} onChange={(e) => setQ(e.target.value)} />
       <table>
-        <thead><tr><th>SKU</th><th>Estilo</th><th>Color</th><th>Talla</th><th>Descripción</th><th>EAN</th><th>Item Oracle</th><th>UPC Retail Pro</th></tr></thead>
-        <tbody>{list.data?.map((p) => <tr key={p.gtin}><td>{p.sku}</td><td>{p.style}</td><td>{p.color}</td><td>{p.size}</td><td>{p.description}</td><td className="mono">{p.gtin.startsWith("0") ? p.gtin.slice(1) : p.gtin}</td><td>{p.oracle_item}</td><td>{p.retailpro_upc}</td></tr>)}</tbody>
+        <thead><tr><th>SKU</th><th>Estilo</th><th>Color</th><th>Talla</th><th>Descripción</th><th>Categoría</th><th>EAN</th><th>Item Oracle</th><th>UPC Retail Pro</th></tr></thead>
+        <tbody>{list.data?.map((p) => <tr key={p.gtin}><td>{p.sku}</td><td>{p.style}</td><td>{p.color}</td><td>{p.size}</td><td>{p.description}</td><td>{p.category}</td><td className="mono">{ean(p.gtin)}</td><td>{p.oracle_item}</td><td>{p.retailpro_upc}</td></tr>)}</tbody>
       </table>
+    </>
+  );
+}
+
+function History() {
+  const sites = useLoad<Site[]>("/sites");
+  const [country, setCountry] = useState("");
+  const [brand, setBrand] = useState("");
+  const [latest, setLatest] = useState(true);
+  const [err, setErr] = useState<string | null>(null);
+  const qs = `country=${encodeURIComponent(country)}&brand=${encodeURIComponent(brand)}&latest_only=${latest}`;
+  const rows = useLoad<HistoryRow[]>(`/reports/count-history?${qs}`, [], 60000);
+  const countries = useMemo(() => [...new Set((sites.data ?? []).map((s) => s.country).filter(Boolean) as string[])].sort(), [sites.data]);
+  const brands = useMemo(() => [...new Set((sites.data ?? []).filter((s) => !country || s.country === country)
+    .map((s) => s.brand).filter(Boolean) as string[])].sort(), [sites.data, country]);
+  const overdue = (rows.data ?? []).filter((r) => r.overdue).length;
+  const day = (d: string | null) => (d ? new Date(d).toLocaleDateString("es") : "Sin conteos");
+  const pct = (v: number | null) => (v == null ? "—" : `${v > 0 ? "+" : ""}${v.toFixed(1)}%`);
+
+  return (
+    <>
+      <h1>Historial de conteos</h1>
+      <div className="panel row">
+        <label>País{" "}
+          <select value={country} onChange={(e) => { setCountry(e.target.value); setBrand(""); }}>
+            <option value="">Todos</option>
+            {countries.map((c) => <option key={c}>{c}</option>)}
+          </select>
+        </label>
+        <label>Marca{" "}
+          <select value={brand} onChange={(e) => setBrand(e.target.value)}>
+            <option value="">Todas</option>
+            {brands.map((b) => <option key={b}>{b}</option>)}
+          </select>
+        </label>
+        <label><input type="checkbox" checked={latest} onChange={(e) => setLatest(e.target.checked)} /> Solo últimos</label>
+        <button onClick={() => save(`/reports/count-history.xlsx?${qs}`, "historial_conteos.xlsx", setErr)}>Exportar Excel</button>
+        {overdue > 0 && <span className="neg">{overdue} tienda(s) con más de 7 días sin contar</span>}
+      </div>
+      <Err msg={err ?? rows.error} />
+      <table>
+        <thead><tr><th>País</th><th>Marca</th><th>Tienda</th><th>Fecha Conteo</th><th className="num">Piezas Esperadas</th><th className="num">Piezas Contadas</th><th className="num">% Variación</th><th className="num">Días desde último conteo</th></tr></thead>
+        <tbody>
+          {rows.data?.map((r, i) => (
+            <tr key={`${r.site_id}-${r.count_id ?? "none"}-${i}`} className={r.count_id ? "link" : ""}
+              onClick={() => r.count_id && (location.hash = `#/conteos/${r.count_id}`)}>
+              <td>{r.country}</td><td>{r.brand}</td><td>{r.store}</td><td>{day(r.count_date)}</td>
+              <td className="num">{r.expected ?? "—"}</td><td className="num">{r.counted ?? "—"}</td>
+              <td className={`num ${(r.variance_pct ?? 0) > 0 ? "pos" : (r.variance_pct ?? 0) < 0 ? "neg" : ""}`}>{pct(r.variance_pct)}</td>
+              <td className={`num ${r.overdue ? "overdue" : ""}`}>{r.days_since ?? (r.count_id ? "—" : "Nunca")}</td>
+            </tr>
+          ))}
+          {rows.data?.length === 0 && <tr><td colSpan={8} className="muted">No hay tiendas con esos filtros.</td></tr>}
+        </tbody>
+      </table>
+      <div className="muted">Días desde último conteo en rojo: la tienda lleva más de 7 días sin contar (o nunca se ha contado). Toque una fila para abrir el conteo.</div>
     </>
   );
 }
@@ -288,12 +368,13 @@ function Products() {
 export default function App() {
   const route = useRoute();
   const [page, id] = route;
-  const nav = [["", "Panel"], ["sessions", "Sesiones"], ["sites", "Sitios"], ["products", "Productos"], ["app", "📱 Descargar app"]];
+  const nav = [["", "Panel"], ["conteos", "Conteos"], ["historial", "Historial de conteos"], ["sites", "Tiendas y bodegas"], ["products", "Productos"], ["app", "📱 Descargar app"]];
+  const isCounts = page === "conteos" || page === "sessions";   // old #/sessions links keep working
   return (
     <div className="layout">
       <nav>
         <div className="brand"><Logo size={36} /><span>ASW-RFID</span></div>
-        {nav.map(([p, label]) => <a key={p} href={`#/${p}`} className={(page ?? "") === p ? "active" : ""}>{label}</a>)}
+        {nav.map(([p, label]) => <a key={p} href={`#/${p}`} className={(isCounts ? "conteos" : page ?? "") === p ? "active" : ""}>{label}</a>)}
         {DEMO && (
           <div className="demo-box">
             <b>Modo demo</b>
@@ -306,8 +387,9 @@ export default function App() {
         )}
       </nav>
       <main>
-        {page === "sessions" && id ? <SessionDetail id={Number(id)} />
-          : page === "sessions" ? <Sessions />
+        {isCounts && id ? <SessionDetail id={Number(id)} />
+          : isCounts ? <Sessions />
+          : page === "historial" ? <History />
           : page === "sites" ? <Sites />
           : page === "products" ? <Products />
           : page === "app" ? <DownloadApp />

@@ -54,3 +54,4 @@ nav { display: flex; flex-direction: column; }
 .dl-info h3 { font-size: 15px; margin: 18px 0 6px; }
 .dl-info ol { padding-left: 20px; line-height: 1.7; }
 .dl-info code { display: block; font-size: 12px; color: var(--muted); word-break: break-all; }
+.overdue { color: #cf222e; font-weight: 700; }
