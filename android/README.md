@@ -6,6 +6,7 @@ App nativa (Kotlin + Jetpack Compose) que reemplaza a NUEVA-APP-RFID-TC22.
 
 | Función | Detalle |
 | --- | --- |
+| **Menú inicial** | Cuadrícula de 6 opciones: Conteos de Inventario, Búsqueda de Artículo, Recibir Mercancía (próximamente), Grabar Etiquetas RFID, Imprimir Etiquetas (próximamente), Configuración. |
 | **Conteo** | Gatillo del RFD40 o botón LEER. Únicas, lecturas totales, lecturas/s, sin EAN, lista EAN + cantidad en vivo. Miles de etiquetas sin trabar la pantalla. |
 | **EAN correcto** | Decodificador SGTIN-96 según GS1 para prefijos de 6 a 12 dígitos y GTIN-14 de caja (con pruebas unitarias, incluido el vector oficial GS1). |
 | **Conteos guardados** | Cada conteo queda en el equipo (Room). Se puede retomar, limpiar o borrar. Nada se pierde si se cierra la app. |

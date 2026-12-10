@@ -38,11 +38,17 @@ interface RfidReader {
     suspend fun disconnect()
     fun applySettings(powerDbm: Int, mode: ReadMode)
 
+    /** Sets transmit power (dBm) before an operation; returns when applied. */
+    suspend fun setPower(dbm: Int)
+
     /**
      * Unique Tag Report is ON during a count (the sled reports each tag only once). Call this when a count
      * starts or is cleared, so the sled forgets the tags of the previous count.
      */
     suspend fun resetSeenTags()
+
+    /** true = report every read of every tag (needed to follow signal strength when searching by EAN). */
+    suspend fun setRepeatReads(on: Boolean)
 
     fun startInventory()
     fun stopInventory()

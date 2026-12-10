@@ -62,6 +62,7 @@ class ZebraRfidReader(private val context: Context) : RfidReader {
     @Volatile private var locating = false
     @Volatile private var wantConnected = false
     private var powerDbm = 30
+    @Volatile private var appliedPower = -1
     private var mode = ReadMode.REREAD_ALL
 
     private val listener = object : RfidEventsListener {
@@ -194,6 +195,7 @@ class ZebraRfidReader(private val context: Context) : RfidReader {
             rf.setrfModeTableIndex(0)
             rf.setTari(0)
             r.Config.Antennas.setAntennaRfConfig(1, rf)
+            appliedPower = powerDbm
         }
         applySingulation(r)
     }
@@ -211,6 +213,17 @@ class ZebraRfidReader(private val context: Context) : RfidReader {
         }
         s.Action.setSLFlag(SL_FLAG.SL_ALL)
         r.Config.Antennas.setSingulationControl(1, s)
+    }
+
+    override suspend fun setPower(dbm: Int): Unit = withContext(Dispatchers.IO) {
+        val r = reader ?: return@withContext
+        val v = dbm.coerceIn(10, 30)
+        if (v == appliedPower) return@withContext   // already set: no delay before reading
+        lock.withLock {
+            powerDbm = v
+            runCatching { if (!_busy.value) applyTo(r) }.onFailure { Log.w(TAG, "setPower", it) }
+            Unit
+        }
     }
 
     override fun applySettings(powerDbm: Int, mode: ReadMode) {
@@ -235,6 +248,7 @@ class ZebraRfidReader(private val context: Context) : RfidReader {
         reader = null
         readers = null
         _busy.value = false
+        appliedPower = -1
     }
 
     override fun startInventory() {
@@ -259,6 +273,15 @@ class ZebraRfidReader(private val context: Context) : RfidReader {
             if (_busy.value) { runCatching { r.Actions.Inventory.stop() }; _busy.value = false }
             resetUniqueTagReport(r)
             Log.i(TAG, "Unique tag report reset")
+            Unit
+        }
+    }
+
+    override suspend fun setRepeatReads(on: Boolean): Unit = withContext(Dispatchers.IO) {
+        val r = reader ?: return@withContext
+        lock.withLock {
+            if (on) runCatching { r.Config.setUniqueTagReport(false) }.onFailure { Log.w(TAG, "UTR off", it) }
+            else resetUniqueTagReport(r)   // back to one report per tag (count mode), with a clean list
             Unit
         }
     }

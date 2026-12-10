@@ -24,9 +24,19 @@ class Settings(context: Context) {
     var useSimulator: Boolean
         get() = prefs.getBoolean("sim", false)
         set(v) = prefs.edit().putBoolean("sim", v).apply()
-    var powerDbm: Int
+    // RFID power per function, 10-30 dBm (Configuración → Ajuste de Potencia RFID)
+    var powerCount: Int                       // 1. Conteos de Inventario (old key "power" kept)
         get() = prefs.getInt("power", 30)
-        set(v) = prefs.edit().putInt("power", v).apply()
+        set(v) = prefs.edit().putInt("power", v.coerceIn(10, 30)).apply()
+    var powerLocate: Int                      // 2. Búsqueda de Artículo
+        get() = prefs.getInt("powerLocate", 30)
+        set(v) = prefs.edit().putInt("powerLocate", v.coerceIn(10, 30)).apply()
+    var powerReceive: Int                     // 3. Recibir Mercancía
+        get() = prefs.getInt("powerReceive", 30)
+        set(v) = prefs.edit().putInt("powerReceive", v.coerceIn(10, 30)).apply()
+    var powerEncode: Int                      // 4. Grabar Etiquetas (low: only the tag next to the reader)
+        get() = prefs.getInt("powerEncode", 15)
+        set(v) = prefs.edit().putInt("powerEncode", v.coerceIn(10, 30)).apply()
     var readMode: ReadMode
         // New key so devices that had the old S1 default start on S0.
         get() = runCatching { ReadMode.valueOf(str("readMode2", ReadMode.REREAD_ALL.name)) }.getOrDefault(ReadMode.REREAD_ALL)

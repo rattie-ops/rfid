@@ -50,6 +50,7 @@ import kotlinx.coroutines.delay
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
@@ -96,12 +97,6 @@ fun HomeScreen(vm: MainViewModel) {
                 OutlinedTextField(newName, { newName = it }, placeholder = { Text("Nombre (opcional)") }, singleLine = true, modifier = Modifier.weight(1f))
                 Spacer(Modifier.width(8.dp))
                 Button(onClick = { vm.newLocalSession(newName); newName = "" }) { Text("Iniciar") }
-            }
-        }
-        item {
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                OutlinedButton(onClick = { vm.setLocateTarget(""); vm.go(Screen.LOCATE) }, modifier = Modifier.weight(1f)) { Text("Buscar artículo") }
-                OutlinedButton(onClick = { vm.go(Screen.ENCODE) }, modifier = Modifier.weight(1f)) { Text("Grabar etiquetas") }
             }
         }
         if (vm.settings.serverEnabled) {
@@ -165,7 +160,6 @@ fun CountScreen(vm: MainViewModel) {
     val showUid by vm.showUid.collectAsState()
     var showExport by remember { mutableStateOf(false) }
     var confirmClear by remember { mutableStateOf(false) }
-    var power by remember { mutableFloatStateOf(vm.settings.powerDbm.toFloat()) }
     val expected = progress?.expected_units ?: active?.expectedUnits ?: 0
 
     Column(Modifier.fillMaxSize().padding(horizontal = 16.dp)) {
@@ -197,10 +191,7 @@ fun CountScreen(vm: MainViewModel) {
             modifier = Modifier.fillMaxWidth().height(64.dp).padding(top = 6.dp),
         ) { Text(if (busy) "DETENER" else "LEER  (o mantenga el gatillo)", fontSize = 18.sp) }
 
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            Text("Potencia ${power.toInt()} dBm", fontSize = 13.sp, modifier = Modifier.width(120.dp))
-            Slider(value = power, onValueChange = { power = it }, onValueChangeFinished = { vm.setPower(power.toInt()) }, valueRange = 10f..30f, modifier = Modifier.weight(1f))
-        }
+        Spacer(Modifier.height(8.dp))
         val pad = androidx.compose.foundation.layout.PaddingValues(horizontal = 10.dp)
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
             OutlinedButton(onClick = { showExport = true }, contentPadding = pad, modifier = Modifier.weight(1f)) { Text("Exportar", maxLines = 1) }
@@ -306,30 +297,87 @@ private fun Choice(label: String, selected: Boolean, onClick: () -> Unit) {
 fun LocateScreen(vm: MainViewModel) {
     val ui by vm.locate.collectAsState()
     val busy by vm.readerBusy.collectAsState()
-    var input by remember(ui.targetLabel) { mutableStateOf(ui.target) }
+    val byUid = ui.mode == LocateMode.UID
     val p = ui.proximity
     val currentP by rememberUpdatedState(p)
     LaunchedEffect(busy) { while (busy) { if (currentP > 0) Beeper.proximity(currentP); delay(50) } }
 
-    Column(Modifier.fillMaxSize().padding(16.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+    // Cursor inside the scan box when the screen opens (and after switching EAN/UID),
+    // so the TC22 scanner (DataWedge keystrokes) types straight into it.
+    val focus = remember { androidx.compose.ui.focus.FocusRequester() }
+    LaunchedEffect(ui.mode) { delay(150); runCatching { focus.requestFocus() } }
+
+    Column(Modifier.fillMaxSize().padding(16.dp)) {
+        Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth()) {
+            Text("Buscar por", fontWeight = FontWeight.SemiBold, modifier = Modifier.weight(1f))
+            Text("EAN", fontWeight = FontWeight.Medium, color = if (byUid) Color.Gray else MaterialThemePrimary(),
+                modifier = Modifier.clickable { vm.setLocateMode(LocateMode.EAN) }.padding(horizontal = 6.dp))
+            Switch(checked = byUid, onCheckedChange = { vm.setLocateMode(if (it) LocateMode.UID else LocateMode.EAN) })
+            Text("UID", fontWeight = FontWeight.Medium, color = if (byUid) MaterialThemePrimary() else Color.Gray,
+                modifier = Modifier.clickable { vm.setLocateMode(LocateMode.UID) }.padding(start = 6.dp))
+        }
         OutlinedTextField(
-            input, { input = it.trim() }, label = { Text("EAN o EPC (escanee o escriba)") }, singleLine = true,
-            keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
-            keyboardActions = KeyboardActions(onDone = { vm.setLocateTarget(input) }),
-            modifier = Modifier.fillMaxWidth(),
+            ui.target, { vm.setLocateTarget(it.trim()) },
+            label = { Text(if (byUid) "UID / EPC (24 caracteres)" else "EAN (escanee o escriba)") },
+            singleLine = true,
+            textStyle = androidx.compose.ui.text.TextStyle(fontFamily = if (byUid) FontFamily.Monospace else FontFamily.Default),
+            keyboardOptions = KeyboardOptions(
+                keyboardType = if (byUid) KeyboardType.Ascii else KeyboardType.Number, imeAction = ImeAction.Search,
+            ),
+            // The scanner sends Enter after the code: start searching right away.
+            keyboardActions = KeyboardActions(onSearch = { vm.searchFor(ui.target) }, onDone = { vm.searchFor(ui.target) }),
+            modifier = Modifier.fillMaxWidth().padding(top = 8.dp).focusRequester(focus),
         )
-        Text("Con un EAN busca cualquier unidad de ese artículo.", fontSize = 12.sp, color = Color.Gray, modifier = Modifier.padding(top = 4.dp))
-        Spacer(Modifier.height(24.dp))
-        Box(
-            Modifier.size(220.dp).background(lerpColor(p), CircleShape),
-            contentAlignment = Alignment.Center,
-        ) { Text(if (busy) "$p" else "—", fontSize = 64.sp, fontWeight = FontWeight.Bold, color = Color.White) }
-        Text(if (busy) "Más alto = más cerca" else "Presione Buscar o el gatillo", color = Color.Gray, modifier = Modifier.padding(top = 8.dp))
-        Spacer(Modifier.weight(1f))
-        Button(
-            onClick = { vm.setLocateTarget(input, ui.targetLabel.ifBlank { input }); vm.toggleLocate() },
-            modifier = Modifier.fillMaxWidth().height(60.dp),
-        ) { Text(if (busy) "DETENER" else "BUSCAR", fontSize = 18.sp) }
+        Text(
+            if (byUid) "Busca UNA prenda exacta. Tip: toque un UID en la lista del conteo."
+            else "Busca cualquier unidad de este EAN (si faltan ceros adelante se agregan solos).",
+            fontSize = 12.sp, color = Color.Gray, modifier = Modifier.padding(top = 4.dp),
+        )
+
+        val size = if (byUid) 220.dp else 130.dp
+        Box(Modifier.padding(top = 16.dp).size(size).background(lerpColor(p), CircleShape).align(Alignment.CenterHorizontally),
+            contentAlignment = Alignment.Center) {
+            Text(if (busy) "$p" else "—", fontSize = if (byUid) 64.sp else 44.sp, fontWeight = FontWeight.Bold, color = Color.White)
+        }
+        Text(
+            when {
+                !busy -> "Presione BUSCAR o el gatillo"
+                byUid -> "Más alto = más cerca · pitido más rápido"
+                ui.units.isEmpty() -> "Buscando unidades de este EAN…"
+                else -> "La unidad más cercana"
+            },
+            color = Color.Gray, fontSize = 13.sp, modifier = Modifier.padding(top = 6.dp).align(Alignment.CenterHorizontally),
+        )
+
+        if (!byUid) {
+            if (ui.units.isNotEmpty()) {
+                Text("${ui.units.size} unidad(es) detectada(s)", fontWeight = FontWeight.SemiBold, modifier = Modifier.padding(top = 12.dp))
+                Text("Toque una para buscar esa prenda exacta", fontSize = 11.sp, color = Color.Gray)
+            }
+            LazyColumn(Modifier.weight(1f)) {
+                items(ui.units, key = { it.epc }) { u ->
+                    Row(
+                        Modifier.fillMaxWidth().clickable { vm.locateUnit(u.epc) }
+                            .background(if (u == ui.units.first()) Color(0xFFEEF3FF) else Color.Transparent)
+                            .padding(vertical = 7.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Text(u.epc, fontFamily = FontFamily.Monospace, fontSize = 12.sp, maxLines = 1, modifier = Modifier.weight(1f))
+                        Box(Modifier.width(56.dp).height(8.dp).background(Color(0xFFE6E8EE), RoundedCornerShape(4.dp))) {
+                            Box(Modifier.fillMaxWidth(u.proximity / 100f).height(8.dp).background(MaterialThemePrimary(), RoundedCornerShape(4.dp)))
+                        }
+                        Text("${u.rssi} dBm", fontFamily = FontFamily.Monospace, fontSize = 12.sp, modifier = Modifier.width(64.dp), textAlign = TextAlign.End)
+                    }
+                    HorizontalDivider(color = Color(0xFFEEEEEE))
+                }
+            }
+        } else {
+            Spacer(Modifier.weight(1f))
+        }
+
+        Button(onClick = { if (busy) vm.stopReader() else vm.searchFor(ui.target) }, modifier = Modifier.fillMaxWidth().height(60.dp)) {
+            Text(if (busy) "DETENER" else "BUSCAR", fontSize = 18.sp)
+        }
     }
 }
 
@@ -342,13 +390,15 @@ private fun lerpColor(p: Int): Color {
 @Composable
 fun EncodeScreen(vm: MainViewModel) {
     val ui by vm.encode.collectAsState()
+    val focus = remember { androidx.compose.ui.focus.FocusRequester() }
+    LaunchedEffect(Unit) { delay(150); runCatching { focus.requestFocus() } }   // cursor ready for the scanner
     Column(Modifier.fillMaxSize().padding(16.dp)) {
         Text("1. Escanee el código de barras del artículo (o escríbalo).")
         OutlinedTextField(
             ui.gtin, { vm.setEncodeGtin(it) }, label = { Text("EAN / UPC") }, singleLine = true,
             supportingText = { Text("Si al código le faltan ceros adelante (11-13 dígitos), se agregan solos") },
             keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number, imeAction = ImeAction.Done),
-            modifier = Modifier.fillMaxWidth().padding(vertical = 8.dp),
+            modifier = Modifier.fillMaxWidth().padding(vertical = 8.dp).focusRequester(focus),
         )
         Text("2. Acerque UNA etiqueta en blanco al lector y presione Grabar (o el gatillo).")
         Text(
@@ -394,6 +444,13 @@ fun SettingsScreen(vm: MainViewModel) {
         Text("Normal: lee todas las etiquetas siempre, aunque se hayan leído en otro conteo. Áreas densas: más rápido con miles de prendas juntas.", fontSize = 12.sp, color = Color.Gray)
         OutlinedButton(onClick = { vm.reconnect() }) { Text("Reconectar lector") }
 
+        Section("Ajuste de Potencia RFID")
+        Text("Más potencia = lee más lejos. Menos potencia = solo lo que está cerca (evita leer la zona de al lado).", fontSize = 12.sp, color = Color.Gray)
+        PowerSlider("1. Conteos de Inventario", s.powerCount, "Recomendado 30 dBm (máximo alcance)") { s.powerCount = it }
+        PowerSlider("2. Búsqueda de Artículo", s.powerLocate, "Recomendado 30 dBm; bájela para afinar cuando ya está cerca") { s.powerLocate = it }
+        PowerSlider("3. Recibir Mercancía", s.powerReceive, "Recomendado 20-25 dBm para leer solo la caja frente al lector") { s.powerReceive = it }
+        PowerSlider("4. Grabar Etiquetas", s.powerEncode, "Recomendado 10-15 dBm para grabar solo la etiqueta pegada al lector") { s.powerEncode = it }
+
         Section("Servidor (opcional)")
         Field("URL del servidor (ej. http://192.168.1.20:8000)", server) { server = it; s.serverUrl = it }
         Field("API key", apiKey, secret = true) { apiKey = it; s.apiKey = it }
@@ -414,6 +471,19 @@ fun SettingsScreen(vm: MainViewModel) {
         }
 
         Text("ID del equipo: ${vm.deviceId}", fontSize = 12.sp, color = Color.Gray, textAlign = TextAlign.Center, modifier = Modifier.fillMaxWidth().padding(top = 16.dp))
+    }
+}
+
+@Composable
+private fun PowerSlider(label: String, initial: Int, hint: String, onSave: (Int) -> Unit) {
+    var v by remember { mutableFloatStateOf(initial.toFloat()) }
+    Column(Modifier.fillMaxWidth().padding(top = 6.dp)) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Text(label, fontWeight = FontWeight.Medium, modifier = Modifier.weight(1f))
+            Text("${v.toInt()} dBm", fontWeight = FontWeight.Bold, color = MaterialThemePrimary())
+        }
+        Slider(value = v, onValueChange = { v = it }, onValueChangeFinished = { onSave(v.toInt()) }, valueRange = 10f..30f, steps = 19)
+        Text(hint, fontSize = 11.sp, color = Color.Gray)
     }
 }
 

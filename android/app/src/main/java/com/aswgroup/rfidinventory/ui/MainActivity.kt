@@ -15,7 +15,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
-import androidx.compose.material.icons.filled.Settings
+import androidx.compose.material.icons.filled.Home
 import androidx.compose.material3.CenterAlignedTopAppBar
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
@@ -69,7 +69,9 @@ fun App(vm: MainViewModel) {
     LaunchedEffect(msg) {
         msg?.let { Toast.makeText(context, it, Toast.LENGTH_LONG).show(); vm.toast(null) }
     }
-    BackHandler(enabled = screen != Screen.HOME) { vm.go(if (screen == Screen.LOCATE && active != null) Screen.COUNT else Screen.HOME) }
+    BackHandler(enabled = screen != Screen.MENU) { vm.back() }
+
+    if (screen == Screen.MENU) { MenuScreen(vm); return }
 
     Scaffold(topBar = {
         CenterAlignedTopAppBar(
@@ -77,11 +79,14 @@ fun App(vm: MainViewModel) {
                 Column(horizontalAlignment = Alignment.CenterHorizontally) {
                     Text(
                         when (screen) {
-                            Screen.HOME -> "ASW-RFID"
+                            Screen.MENU -> "ASW-RFID"
+                            Screen.COUNTS -> "Conteos de Inventario"
                             Screen.COUNT -> active?.name ?: "Conteo"
-                            Screen.LOCATE -> "Buscar artículo"
-                            Screen.ENCODE -> "Grabar etiquetas"
-                            Screen.SETTINGS -> "Ajustes"
+                            Screen.LOCATE -> "Búsqueda de Artículo"
+                            Screen.ENCODE -> "Grabar Etiquetas RFID"
+                            Screen.RECEIVE -> "Recibir Mercancía"
+                            Screen.PRINT -> "Imprimir Etiquetas"
+                            Screen.SETTINGS -> "Configuración"
                         },
                         fontWeight = FontWeight.SemiBold, maxLines = 1,
                     )
@@ -89,22 +94,25 @@ fun App(vm: MainViewModel) {
                 }
             },
             navigationIcon = {
-                if (screen != Screen.HOME) IconButton(onClick = { vm.go(if (screen == Screen.LOCATE && active != null) Screen.COUNT else Screen.HOME) }) {
+                IconButton(onClick = { vm.back() }) {
                     Icon(Icons.AutoMirrored.Filled.ArrowBack, "Atrás")
                 }
             },
             actions = {
-                if (screen == Screen.HOME) IconButton(onClick = { vm.go(Screen.SETTINGS) }) { Icon(Icons.Filled.Settings, "Ajustes") }
+                if (screen == Screen.COUNTS) IconButton(onClick = { vm.go(Screen.MENU) }) { Icon(Icons.Filled.Home, "Menú") }
             },
         )
     }) { pad ->
         Column(Modifier.padding(pad).fillMaxSize()) {
             when (screen) {
-                Screen.HOME -> HomeScreen(vm)
+                Screen.MENU -> Unit
+                Screen.COUNTS -> HomeScreen(vm)
                 Screen.COUNT -> CountScreen(vm)
                 Screen.LOCATE -> LocateScreen(vm)
                 Screen.ENCODE -> EncodeScreen(vm)
                 Screen.SETTINGS -> SettingsScreen(vm)
+                Screen.RECEIVE -> ComingSoon("Recibir Mercancía", "Aquí se verificará con RFID la mercancía que llega (contra la entrega o el traslado esperado).")
+                Screen.PRINT -> ComingSoon("Imprimir Etiquetas", "Aquí se imprimirán etiquetas RFID en impresoras Zebra (ZD621R / ZT411R), grabando el EPC al imprimir.")
             }
         }
     }

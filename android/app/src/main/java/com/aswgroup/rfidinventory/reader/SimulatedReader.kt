@@ -42,6 +42,7 @@ class SimulatedReader : RfidReader {
     override suspend fun connect() { _status.value = ReaderStatus.Connected("Simulador", 87) }
     override suspend fun disconnect() { stopInventory(); _status.value = ReaderStatus.Disconnected }
     override fun applySettings(powerDbm: Int, mode: ReadMode) { power = powerDbm }
+    override suspend fun setPower(dbm: Int) { power = dbm.coerceIn(5, 30) }
 
     override fun startInventory() {
         if (_busy.value) return
@@ -58,6 +59,8 @@ class SimulatedReader : RfidReader {
     override fun stopInventory() { job?.cancel(); _busy.value = false }
 
     override suspend fun resetSeenTags() = Unit
+
+    override suspend fun setRepeatReads(on: Boolean) = Unit
 
     override fun startLocate(epc: String, mask: String?) {
         if (_busy.value) return

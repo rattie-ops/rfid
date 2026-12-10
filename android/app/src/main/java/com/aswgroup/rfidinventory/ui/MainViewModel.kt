@@ -29,7 +29,7 @@ import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
-enum class Screen { HOME, COUNT, LOCATE, ENCODE, SETTINGS }
+enum class Screen { MENU, COUNTS, COUNT, LOCATE, ENCODE, RECEIVE, PRINT, SETTINGS }
 enum class ExportDest(val label: String) { DOWNLOADS("Guardar en Descargas"), SMB("Carpeta de red"), SHARE("Compartir…") }
 
 data class EncodeUi(
@@ -40,17 +40,24 @@ data class EncodeUi(
     val written: Int = 0,
 )
 
+enum class LocateMode { EAN, UID }
+
+/** One unit of the searched EAN seen by the reader: its UID and smoothed signal. */
+data class UnitSignal(val epc: String, val rssi: Int, val proximity: Int)
+
 data class LocateUi(
-    val target: String = "",          // EAN or EPC typed/selected
+    val mode: LocateMode = LocateMode.EAN,
+    val target: String = "",          // EAN (mode EAN) or EPC (mode UID)
     val targetLabel: String = "",
     val proximity: Int = 0,
+    val units: List<UnitSignal> = emptyList(),   // mode EAN: units detected, closest first
 )
 
 class MainViewModel(app: Application) : AndroidViewModel(app) {
     private val ctx = app as RfidApp
     private val dao = ctx.db.dao()
 
-    private val _screen = MutableStateFlow(Screen.HOME)
+    private val _screen = MutableStateFlow(Screen.MENU)
     val screen = _screen.asStateFlow()
     private val _message = MutableStateFlow<String?>(null)
     val message = _message.asStateFlow()
@@ -114,7 +121,11 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
             viewModelScope.launch { r.busy.collect { readerBusy.value = it } },
             viewModelScope.launch(Dispatchers.Default) {
                 r.tags.collect { batch ->
-                    if (capturing) captureForEncode(batch) else if (_screen.value == Screen.COUNT) ctx.repo.onTags(batch)
+                    when {
+                        capturing -> captureForEncode(batch)
+                        _screen.value == Screen.COUNT -> ctx.repo.onTags(batch)
+                        _screen.value == Screen.LOCATE && eanSearching -> onEanSearchTags(batch)
+                    }
                 }
             },
             viewModelScope.launch { r.proximity.collect { p -> _locate.update { it.copy(proximity = p) } } },
@@ -122,11 +133,11 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         )
         viewModelScope.launch {
             r.connect()
-            r.applySettings(settings.powerDbm, settings.readMode)
+            r.applySettings(settings.powerCount, settings.readMode)
         }
     }
 
-    fun reconnect() = viewModelScope.launch { ctx.reader.connect(); ctx.reader.applySettings(settings.powerDbm, settings.readMode) }
+    fun reconnect() = viewModelScope.launch { ctx.reader.connect(); ctx.reader.applySettings(settings.powerCount, settings.readMode) }
 
     private fun onTrigger(pressed: Boolean) {
         when (_screen.value) {
@@ -138,25 +149,50 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     fun stopReader() {
+        readWanted = false
         ctx.reader.stopInventory()
         ctx.reader.stopLocate()
+        if (eanSearching) stopEanSearch()
     }
 
     fun toggleCount() = if (readerBusy.value) stopReader() else startCount()
 
+    /** Set while an operation was requested; cleared by stop, so a quick trigger release never leaves the reader on. */
+    @Volatile private var readWanted = false
+
     private fun startCount() {
         if (_active.value == null) return
-        ctx.reader.startInventory()
+        readWanted = true
+        viewModelScope.launch {
+            ctx.reader.setPower(settings.powerCount)
+            if (readWanted) ctx.reader.startInventory()
+        }
     }
 
-    fun setPower(dbm: Int) { settings.powerDbm = dbm; ctx.reader.applySettings(dbm, settings.readMode) }
 
     // ------------------------------------------------------------------ navigation
     fun go(s: Screen) {
         stopReader()
-        if (s == Screen.HOME) { ctx.repo.close(); _active.value = null; refreshServer() }
+        if (s == Screen.MENU || s == Screen.COUNTS) { ctx.repo.close(); _active.value = null }
+        if (s == Screen.COUNTS) refreshServer()
         _screen.value = s
     }
+
+    /** Tile on the start menu. */
+    fun openFromMenu(s: Screen) {
+        if (s == Screen.LOCATE) _locate.update { it.copy(mode = LocateMode.EAN, target = "", targetLabel = "", proximity = 0, units = emptyList()) }
+        if (s == Screen.ENCODE) _encode.update { it.copy(result = null, ok = null) }
+        go(s)
+    }
+
+    /** Back arrow / system back: one level up. */
+    fun back() = go(
+        when (_screen.value) {
+            Screen.COUNT -> Screen.COUNTS
+            Screen.LOCATE -> if (_active.value != null) Screen.COUNT else Screen.MENU
+            else -> Screen.MENU
+        }
+    )
 
     fun toast(m: String?) { _message.value = m }
 
@@ -235,7 +271,13 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     // ------------------------------------------------------------------ locate
-    fun setLocateTarget(t: String, label: String = t) = _locate.update { it.copy(target = t.trim(), targetLabel = label, proximity = 0) }
+    fun setLocateTarget(t: String, label: String = t) = _locate.update { it.copy(target = t.trim(), targetLabel = label, proximity = 0, units = emptyList()) }
+
+    fun setLocateMode(m: LocateMode) {
+        if (_locate.value.mode == m) return
+        stopReader()
+        _locate.update { it.copy(mode = m, target = "", targetLabel = "", proximity = 0, units = emptyList()) }
+    }
 
     /** Count screen list: false = grouped by EAN, true = one row per UID (EPC). */
     private val _showUid = MutableStateFlow(false)
@@ -243,25 +285,106 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     fun setShowUid(on: Boolean) { _showUid.value = on }
 
     fun locateFromUid(epc: String) {
+        _locate.update { it.copy(mode = LocateMode.UID) }
         setLocateTarget(epc, "UID $epc")
         go(Screen.LOCATE)
     }
 
     fun locateFromEan(ean: String) {
+        _locate.update { it.copy(mode = LocateMode.EAN) }
         setLocateTarget(ean, "EAN $ean")
         go(Screen.LOCATE)
     }
 
-    fun toggleLocate() = if (readerBusy.value) stopReader() else startLocate()
+    /** From the EAN unit list: switch to precise search of that exact tag. */
+    fun locateUnit(epc: String) {
+        stopReader()
+        _locate.update { it.copy(mode = LocateMode.UID) }
+        setLocateTarget(epc, "UID $epc")
+        startLocate()
+    }
+
+    fun toggleLocate() = if (readerBusy.value || eanSearching) stopReader() else startLocate()
+
+    /** Starts a search with what was typed/scanned (called by the button, Enter from the scanner, or the trigger). */
+    fun searchFor(input: String) {
+        if (readerBusy.value || eanSearching) stopReader()
+        setLocateTarget(input)
+        startLocate()
+    }
 
     private fun startLocate() {
-        val t = _locate.value.target
-        when {
-            t.length == 24 && t.all { it.isLetterOrDigit() } -> ctx.reader.startLocate(t.uppercase())
-            // Any unit of this EAN: EPC with serial 0 + mask that ignores filter and serial.
-            Sgtin96.isValidGtin(t) -> ctx.reader.startLocate(Sgtin96.encode(t, settings.companyPrefixLength, 0), Sgtin96.productMask())  // zeros added if missing
-            else -> toast("Ingrese un EAN válido o un EPC de 24 caracteres")
+        val ui = _locate.value
+        val t = ui.target
+        if (ui.mode == LocateMode.UID) {
+            if (t.length == 24 && t.all { it.isLetterOrDigit() }) {
+                readWanted = true
+                viewModelScope.launch {
+                    ctx.reader.setPower(settings.powerLocate)
+                    if (readWanted) ctx.reader.startLocate(t.uppercase())   // Zebra native locate
+                }
+            }
+            else toast("Ingrese un UID / EPC de 24 caracteres")
+        } else {
+            val gtin = Sgtin96.normalizeGtin(t)   // adds missing leading zeros
+            if (gtin == null) toast("Ingrese un EAN válido") else startEanSearch(gtin)
         }
+    }
+
+    // --- Search by EAN: plain inventory with repeated reads, keep only tags whose EPC decodes to that GTIN,
+    // and turn each unit's signal (RSSI) into a 0-100 proximity. Works with any GS1 prefix length.
+    @Volatile private var eanSearching = false
+    private var eanTarget: String? = null
+    private val eanSeen = HashMap<String, Pair<Double, Long>>()   // EPC -> (smoothed RSSI, last seen ms)
+    private var eanTicker: Job? = null
+
+    private fun rssiToProximity(rssi: Double) = (((rssi + 80.0) / 45.0) * 100).toInt().coerceIn(0, 100)  // -80 dBm -> 0, -35 dBm -> 100
+
+    private fun startEanSearch(gtin14: String) {
+        eanTarget = gtin14
+        synchronized(eanSeen) { eanSeen.clear() }
+        _locate.update { it.copy(proximity = 0, units = emptyList()) }
+        eanSearching = true
+        readerBusy.value = true
+        viewModelScope.launch {
+            ctx.reader.setRepeatReads(true)
+            ctx.reader.setPower(settings.powerLocate)
+            if (eanSearching) ctx.reader.startInventory()
+        }
+        eanTicker?.cancel()
+        eanTicker = viewModelScope.launch {
+            while (eanSearching) {
+                val now = System.currentTimeMillis()
+                val units = synchronized(eanSeen) {
+                    eanSeen.entries.removeAll { now - it.value.second > 3000 }   // not heard for 3 s
+                    eanSeen.map { (epc, v) -> UnitSignal(epc, v.first.toInt(), rssiToProximity(v.first)) }
+                }.sortedByDescending { it.rssi }
+                _locate.update { it.copy(units = units, proximity = units.firstOrNull()?.proximity ?: 0) }
+                readerBusy.value = true
+                delay(250)
+            }
+        }
+    }
+
+    private fun onEanSearchTags(batch: List<TagRead>) {
+        val target = eanTarget ?: return
+        val now = System.currentTimeMillis()
+        synchronized(eanSeen) {
+            for (t in batch) {
+                val epc = t.epc.uppercase()
+                if (Sgtin96.decode(epc)?.gtin14 != target) continue
+                val r = (t.rssi ?: -80).toDouble()
+                val prev = eanSeen[epc]?.first
+                eanSeen[epc] = (if (prev == null) r else prev * 0.6 + r * 0.4) to now   // smooth jumps
+            }
+        }
+    }
+
+    private fun stopEanSearch() {
+        eanSearching = false
+        eanTicker?.cancel()
+        readerBusy.value = false
+        viewModelScope.launch { ctx.reader.setRepeatReads(false) }   // count mode: one report per tag again
     }
 
     // ------------------------------------------------------------------ encode
@@ -276,6 +399,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     private suspend fun captureTags(ms: Long): List<Pair<String, Int>> {
         synchronized(encodeBuffer) { encodeBuffer.clear() }
         ctx.reader.resetSeenTags()   // so a tag already seen (e.g. a retry on the same tag) is reported again
+        ctx.reader.setPower(settings.powerEncode)
         capturing = true
         ctx.reader.startInventory()
         delay(ms)
@@ -326,7 +450,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         bindReader()
     }
 
-    fun applyReaderSettings() = ctx.reader.applySettings(settings.powerDbm, settings.readMode)
+    fun applyReaderSettings() = ctx.reader.applySettings(settings.powerCount, settings.readMode)
 
     val deviceId get() = ctx.deviceId
 }
