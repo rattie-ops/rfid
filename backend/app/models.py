@@ -18,6 +18,8 @@ class Site(Base):
     type: Mapped[str] = mapped_column(String(16))  # warehouse | store
     system: Mapped[str] = mapped_column(String(16), default="csv")  # oracle_wms | retail_pro | csv
     external_id: Mapped[str | None] = mapped_column(String(64))  # Oracle facility code / Prism store number
+    country: Mapped[str | None] = mapped_column(String(64))      # País (count history report)
+    brand: Mapped[str | None] = mapped_column(String(64))        # Marca (count history report)
     zones: Mapped[list["Zone"]] = relationship(back_populates="site", cascade="all, delete-orphan")
 
 
@@ -41,6 +43,7 @@ class Product(Base):
     description: Mapped[str | None] = mapped_column(String(256))
     oracle_item: Mapped[str | None] = mapped_column(String(64), index=True)
     retailpro_upc: Mapped[str | None] = mapped_column(String(64), index=True)
+    category: Mapped[str | None] = mapped_column(String(64))     # Categoría (Conteo Inventario on the app)
 
 
 class EpcMap(Base):
@@ -55,6 +58,17 @@ class SerialCounter(Base):
     __tablename__ = "serial_counter"
     gtin: Mapped[str] = mapped_column(String(14), primary_key=True)
     next_serial: Mapped[int] = mapped_column(Integer, default=1)
+
+
+class SiteStock(Base):
+    """On-hand per store, imported from a CSV. Used as expected stock when the site's system is 'csv'."""
+    __tablename__ = "site_stock"
+    __table_args__ = (UniqueConstraint("site_id", "gtin"),)
+    id: Mapped[int] = mapped_column(primary_key=True)
+    site_id: Mapped[int] = mapped_column(ForeignKey("site.id"), index=True)
+    gtin: Mapped[str] = mapped_column(String(14))
+    qty: Mapped[int] = mapped_column(Integer)
+    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=now)
 
 
 class CountSession(Base):

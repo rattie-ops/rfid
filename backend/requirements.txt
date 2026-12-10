@@ -3,5 +3,6 @@ uvicorn[standard]>=0.30
 sqlalchemy>=2.0
 python-multipart
 httpx
+openpyxl  # Excel export of the count history report
 psycopg[binary]  # only for PostgreSQL
 pytest

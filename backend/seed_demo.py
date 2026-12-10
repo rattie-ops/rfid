@@ -23,8 +23,10 @@ def main():
     if db.query(Site).count():
         print("Database already has data; delete rfid.db to reseed.")
         return
-    store = Site(code="ST001", name="Store 001 - Mall", type="store", system="csv", external_id="1")
-    wh = Site(code="WH01", name="Main warehouse", type="warehouse", system="csv", external_id="WH01")
+    store = Site(code="ST001", name="Store 001 - Mall", type="store", system="csv", external_id="1",
+                 country="Panamá", brand="Demo")
+    wh = Site(code="WH01", name="Main warehouse", type="warehouse", system="csv", external_id="WH01",
+              country="Panamá", brand="Demo")
     db.add_all([store, wh])
     db.flush()
     db.add_all([Zone(site_id=store.id, code="FLOOR", name="Sales floor"),
@@ -32,18 +34,18 @@ def main():
                 Zone(site_id=wh.id, code="A-01-01", name="Aisle A rack 01 level 01"),
                 Zone(site_id=wh.id, code="A-01-02", name="Aisle A rack 01 level 02")])
     ref = 100
-    styles = [("TSH-100", "Basic tee", ["White", "Black"], ["S", "M", "L"]),
-              ("JNS-200", "Slim jeans", ["Indigo"], ["28", "30", "32", "34"]),
-              ("SNK-300", "Runner sneaker", ["Grey"], ["39", "40", "41", "42", "43"]),
-              ("HOD-400", "Hoodie", ["Navy"], ["S", "M", "L", "XL"])]
+    styles = [("TSH-100", "Basic tee", ["White", "Black"], ["S", "M", "L"], "Camisetas"),
+              ("JNS-200", "Slim jeans", ["Indigo"], ["28", "30", "32", "34"], "Jeans"),
+              ("SNK-300", "Runner sneaker", ["Grey"], ["39", "40", "41", "42", "43"], "Calzado"),
+              ("HOD-400", "Hoodie", ["Navy"], ["S", "M", "L", "XL"], "Sudaderas")]
     products = []
-    for style, desc, colors, sizes in styles:
+    for style, desc, colors, sizes, category in styles:
         for color in colors:
             for size in sizes:
                 ref += 1
                 g = gtin(ref)
                 p = Product(gtin=g, sku=f"{style}-{color[:3].upper()}-{size}", style=style, color=color, size=size,
-                            description=desc, oracle_item=f"{style}{color[:3].upper()}{size}", retailpro_upc=g[1:])
+                            description=desc, category=category, oracle_item=f"{style}{color[:3].upper()}{size}", retailpro_upc=g[1:])
                 products.append(p)
     db.add_all(products)
     s = CountSession(site_id=store.id, name="Store 001 full count (demo)", created_by="demo")

@@ -40,3 +40,5 @@ input.wide { min-width: 320px; }
 .chip { background: #eef1f4; border-radius: 12px; padding: 2px 10px; font-size: 12px; }
 .zones { display: flex; gap: 8px; align-items: center; }
 pre { background: #f6f8fa; padding: 8px; border-radius: 6px; font-size: 12px; width: 100%; }
+
+.overdue { color: #cf222e; font-weight: 700; }
