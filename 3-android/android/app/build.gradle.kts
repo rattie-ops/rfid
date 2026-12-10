@@ -7,11 +7,11 @@ plugins {
 
 android {
     namespace = "com.aswgroup.rfidinventory"
-    compileSdk = 35
+    compileSdk = 36
     defaultConfig {
         applicationId = "com.aswgroup.rfidinventory"
         minSdk = 29          // TC22 ships with Android 13/14; RFD40 needs Android 10+
-        targetSdk = 35
+        targetSdk = 36
         // VERSION_CODE comes from the GitHub workflow (number of commits), so every published APK is newer.
         val vCode = System.getenv("VERSION_CODE")?.toIntOrNull() ?: 1
         versionCode = vCode
