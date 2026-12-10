@@ -22,7 +22,7 @@ class SyncService(private val dao: CountDao, private val api: () -> RfidApi?, pr
             null
         } catch (e: retrofit2.HttpException) {
             Log.w("SyncService", "HTTP ${e.code()}", e)
-            if (e.code() == 409) "La sesión del servidor ya está cerrada" else "Servidor respondió ${e.code()}"
+            if (e.code() == 409) "El conteo del servidor ya está cerrado" else "Servidor respondió ${e.code()}"
         } catch (e: Exception) {
             Log.w("SyncService", "sync failed", e)
             "Sin conexión con el servidor"

@@ -4,7 +4,9 @@ import android.app.Application
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import com.aswgroup.rfidinventory.RfidApp
+import com.aswgroup.rfidinventory.data.CountSyncReq
 import com.aswgroup.rfidinventory.data.EncodeReq
+import com.aswgroup.rfidinventory.data.SiteDto
 import com.aswgroup.rfidinventory.data.LocalSession
 import com.aswgroup.rfidinventory.data.SessionDto
 import com.aswgroup.rfidinventory.data.SessionSummary
@@ -14,6 +16,16 @@ import com.aswgroup.rfidinventory.export.ExportFormat
 import com.aswgroup.rfidinventory.export.ExportKind
 import com.aswgroup.rfidinventory.export.Exports
 import com.aswgroup.rfidinventory.export.SmbUploader
+import com.aswgroup.rfidinventory.inventory.ExpectedItem
+import com.aswgroup.rfidinventory.inventory.InventoryMath
+import com.aswgroup.rfidinventory.inventory.InventorySnapshot
+import com.aswgroup.rfidinventory.print.LabelPrintJob
+import com.aswgroup.rfidinventory.print.LpnClient
+import com.aswgroup.rfidinventory.print.NetworkPrinterPort
+import com.aswgroup.rfidinventory.print.PriceItem
+import com.aswgroup.rfidinventory.print.PrintHistoryEntry
+import com.aswgroup.rfidinventory.print.PrintSetup
+import com.aswgroup.rfidinventory.print.PrinterUtils
 import com.aswgroup.rfidinventory.reader.ReaderStatus
 import com.aswgroup.rfidinventory.reader.Sgtin96
 import com.aswgroup.rfidinventory.reader.TagRead
@@ -29,7 +41,8 @@ import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
-enum class Screen { MENU, COUNTS, COUNT, LOCATE, ENCODE, RECEIVE, PRINT, SETTINGS }
+/** COUNTS/COUNT = "Identificar RFID"; INVENTORY = "Conteo Inventario" (by category vs the store's expected stock). */
+enum class Screen { MENU, COUNTS, COUNT, INVENTORY, LOCATE, ENCODE, RECEIVE, PRINT, SETTINGS }
 enum class ExportDest(val label: String) { DOWNLOADS("Guardar en Descargas"), SMB("Carpeta de red"), SHARE("Compartir…") }
 
 data class EncodeUi(
@@ -51,6 +64,38 @@ data class LocateUi(
     val targetLabel: String = "",
     val proximity: Int = 0,
     val units: List<UnitSignal> = emptyList(),   // mode EAN: units detected, closest first
+)
+
+/** Conteo Inventario screen state. */
+data class InventoryUi(
+    val storeId: Int = -1,
+    val storeName: String = "",
+    val loaded: Boolean = false,          // expected inventory downloaded and count open
+    val syncing: Boolean = false,
+    val finishing: Boolean = false,
+    val countName: String = "",
+    val source: String = "",
+    val syncedAt: Long = 0,
+    val snapshot: InventorySnapshot = InventorySnapshot(),
+    val message: String? = null,
+    val ok: Boolean? = null,
+)
+
+/** Imprimir Etiquetas screen state. */
+data class PrintUi(
+    val lpn: String = "",
+    val loading: Boolean = false,
+    val items: List<PriceItem> = emptyList(),
+    val selected: Set<Int> = emptySet(),
+    val qty: Map<Int, Int> = emptyMap(),          // labels to print per item (<= qty from SAP)
+    val printing: Boolean = false,
+    val done: Int = 0,
+    val total: Int = 0,
+    val progress: String = "",
+    val result: String? = null,
+    val ok: Boolean? = null,
+    val history: List<PrintHistoryEntry> = emptyList(),
+    val printOnScan: Boolean = false,
 )
 
 class MainViewModel(app: Application) : AndroidViewModel(app) {
@@ -123,7 +168,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
                 r.tags.collect { batch ->
                     when {
                         capturing -> captureForEncode(batch)
-                        _screen.value == Screen.COUNT -> ctx.repo.onTags(batch)
+                        _screen.value == Screen.COUNT || _screen.value == Screen.INVENTORY -> ctx.repo.onTags(batch)
                         _screen.value == Screen.LOCATE && eanSearching -> onEanSearchTags(batch)
                     }
                 }
@@ -141,7 +186,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
 
     private fun onTrigger(pressed: Boolean) {
         when (_screen.value) {
-            Screen.COUNT -> if (pressed) startCount() else stopReader()
+            Screen.COUNT, Screen.INVENTORY -> if (pressed) startCount() else stopReader()
             Screen.LOCATE -> if (pressed) startLocate() else stopReader()
             Screen.ENCODE -> if (pressed) writeTag()
             else -> Unit
@@ -182,7 +227,9 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     fun openFromMenu(s: Screen) {
         if (s == Screen.LOCATE) _locate.update { it.copy(mode = LocateMode.EAN, target = "", targetLabel = "", proximity = 0, units = emptyList()) }
         if (s == Screen.ENCODE) _encode.update { it.copy(result = null, ok = null) }
+        if (s == Screen.PRINT) _print.update { it.copy(printOnScan = settings.printOnScan) }
         go(s)
+        if (s == Screen.INVENTORY) openInventory()
     }
 
     /** Back arrow / system back: one level up. */
@@ -205,7 +252,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     fun newLocalSession(name: String) = viewModelScope.launch {
-        val id = dao.insertSession(LocalSession(name = name.ifBlank { "Conteo " + java.text.SimpleDateFormat("dd/MM HH:mm").format(java.util.Date()) }))
+        val id = dao.insertSession(LocalSession(name = name.ifBlank { "Identificación " + java.text.SimpleDateFormat("dd/MM HH:mm").format(java.util.Date()) }))
         openSession(id)
     }
 
@@ -441,6 +488,283 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
             capturing = false
             _encode.update { it.copy(working = false, ok = false, result = note + (e.message ?: "Error al grabar")) }
         }
+    }
+
+    // ------------------------------------------------------------------ store (Configuración)
+    private val _sites = MutableStateFlow<List<SiteDto>>(emptyList())
+    val sites = _sites.asStateFlow()
+    private val _sitesLoading = MutableStateFlow(false)
+    val sitesLoading = _sitesLoading.asStateFlow()
+
+    fun loadSites() = viewModelScope.launch {
+        val api = ctx.api() ?: run { toast("Configure primero la URL del servidor"); return@launch }
+        _sitesLoading.value = true
+        runCatching { api.sites() }
+            .onSuccess { list -> _sites.value = list.sortedWith(compareBy<SiteDto>({ it.type != "store" }, { it.country.orEmpty() }, { it.name })) }
+            .onFailure { toast("No se pudo leer la lista de tiendas del servidor") }
+        _sitesLoading.value = false
+    }
+
+    fun chooseStore(site: SiteDto) {
+        if (settings.storeId != site.id) settings.inventorySession = -1L   // a count in progress belongs to the old store
+        settings.storeId = site.id
+        settings.storeName = site.name
+        toast("Tienda: ${site.name}")
+    }
+
+    // ------------------------------------------------------------------ Conteo Inventario
+    private val _inventory = MutableStateFlow(InventoryUi())
+    val inventory = _inventory.asStateFlow()
+    @Volatile private var invExpected: List<ExpectedItem> = emptyList()
+
+    init {
+        // Fills the category progress while reading (4x per second, only on this screen).
+        viewModelScope.launch(Dispatchers.Default) {
+            while (true) {
+                if (_screen.value == Screen.INVENTORY && _inventory.value.loaded) {
+                    val snap = InventoryMath.progress(invExpected, ctx.repo.countsByGtin14(), ctx.repo.withoutEanCount())
+                    _inventory.update { it.copy(snapshot = snap) }
+                }
+                delay(250)
+            }
+        }
+    }
+
+    private fun expectedFile(localId: Long) = java.io.File(ctx.filesDir, "inventory_$localId.tsv")
+
+    /** Opening the screen resumes the count in progress of this store (reads and expected stay on the device). */
+    private fun openInventory() {
+        _inventory.value = InventoryUi(storeId = settings.storeId, storeName = settings.storeName)
+        val id = settings.inventorySession
+        if (id <= 0 || settings.storeId < 0) return
+        viewModelScope.launch {
+            val s = dao.session(id)
+            val f = expectedFile(id)
+            if (s == null || s.siteId != settings.storeId || !f.exists()) { settings.inventorySession = -1L; return@launch }
+            val items = withContext(Dispatchers.IO) { InventoryMath.decode(f.readText()) }
+            activateInventory(s, items)
+            _inventory.update { it.copy(message = "Conteo en curso retomado. Presione Sync para actualizar el esperado.", ok = null) }
+        }
+    }
+
+    private suspend fun activateInventory(s: LocalSession, items: List<ExpectedItem>) {
+        ctx.reader.resetSeenTags()
+        ctx.repo.open(s.id)
+        ctx.repo.setZone(null, null)
+        _zone.value = null
+        _zones.value = emptyList()
+        _active.value = s
+        _serverProgress.value = null
+        invExpected = items
+        val snap = InventoryMath.progress(items, ctx.repo.countsByGtin14(), ctx.repo.withoutEanCount())
+        _inventory.update { it.copy(loaded = true, countName = s.name, snapshot = snap) }
+    }
+
+    /** "Sync inventory" (top right): uploads pending reads, then downloads the store's expected stock by EAN/category. */
+    fun syncInventory() = viewModelScope.launch {
+        if (_inventory.value.syncing || _inventory.value.finishing) return@launch
+        val api = ctx.api() ?: run { _inventory.update { it.copy(message = "Configure el servidor en Configuración.", ok = false) }; return@launch }
+        val storeId = settings.storeId
+        if (storeId < 0) { _inventory.update { it.copy(message = "Elija la tienda en Configuración.", ok = false) }; return@launch }
+        stopReader()
+        _inventory.update { it.copy(syncing = true, message = "Sincronizando inventario…", ok = null) }
+        delay(500)   // let the last reads reach the local database before the count is reloaded
+        try {
+            ctx.sync.syncOnce()
+            val res = api.syncCount(storeId, CountSyncReq(ctx.deviceId))
+            val items = res.items.mapNotNull { d ->
+                Sgtin96.normalizeGtin(d.gtin)?.let { g -> ExpectedItem(g, d.qty, d.category ?: InventoryMath.NO_CATEGORY, d.description) }
+            }
+            val existing = dao.sessionForServer(res.session.id)
+            val id = existing?.id ?: dao.insertSession(
+                LocalSession(name = res.session.name, serverSessionId = res.session.id, siteId = storeId,
+                    siteName = settings.storeName, expectedUnits = items.sumOf { it.qty })
+            )
+            dao.setExpected(id, items.sumOf { it.qty })
+            withContext(Dispatchers.IO) { expectedFile(id).writeText(InventoryMath.encode(items)) }
+            settings.inventorySession = id
+            activateInventory(dao.session(id)!!, items)
+            val from = when (res.source) { "retail_pro" -> "Retail Pro"; "oracle_wms" -> "Oracle WMS"; "stock" -> "inventario cargado en la web"; else -> "el conteo del servidor" }
+            _inventory.update {
+                it.copy(syncing = false, source = res.source, syncedAt = System.currentTimeMillis(), ok = items.isNotEmpty(),
+                    message = if (items.isEmpty()) "La tienda no tiene inventario esperado. Cárguelo en la web (Sites → Importar inventario)."
+                    else "Inventario sincronizado desde $from: ${items.sumOf { i -> i.qty }} piezas en ${items.size} EAN.")
+            }
+        } catch (e: retrofit2.HttpException) {
+            val detail = runCatching { e.response()?.errorBody()?.string() }.getOrNull()?.take(200).orEmpty()
+            _inventory.update { it.copy(syncing = false, ok = false, message = "El servidor respondió ${e.code()}. $detail".trim()) }
+        } catch (e: Exception) {
+            _inventory.update { it.copy(syncing = false, ok = false, message = "Sin conexión con el servidor (${e.message ?: e.javaClass.simpleName})") }
+        }
+    }
+
+    fun toggleInventoryRead() = if (readerBusy.value) stopReader() else if (_inventory.value.loaded) startCount() else Unit
+
+    /** Uploads every read and closes the count on the server (it appears in the web's Historial de conteos). */
+    fun finishInventory() = viewModelScope.launch {
+        val s = _active.value ?: return@launch
+        val sid = s.serverSessionId ?: return@launch
+        val api = ctx.api() ?: run { _inventory.update { it.copy(message = "Sin servidor configurado", ok = false) }; return@launch }
+        stopReader()
+        _inventory.update { it.copy(finishing = true, message = "Subiendo lecturas…", ok = null) }
+        delay(700)   // let the last reads reach the local database
+        val err = ctx.sync.syncOnce()
+        if (err != null) { _inventory.update { it.copy(finishing = false, ok = false, message = "No se pudo subir: $err. Las lecturas quedan guardadas; intente de nuevo.") }; return@launch }
+        try {
+            val r = api.closeSession(sid)
+            val acc = r.get("accuracy_pct")?.takeIf { !it.isJsonNull }?.asDouble
+            val counted = r.get("counted")?.takeIf { !it.isJsonNull }?.asInt
+            val expected = r.get("expected")?.takeIf { !it.isJsonNull }?.asInt
+            settings.inventorySession = -1L
+            withContext(Dispatchers.IO) { expectedFile(s.id).delete() }
+            ctx.repo.close()
+            _active.value = null
+            invExpected = emptyList()
+            _inventory.value = InventoryUi(
+                storeId = settings.storeId, storeName = settings.storeName, ok = true,
+                message = "Conteo enviado: ${counted ?: "-"} de ${expected ?: "-"} piezas" + (acc?.let { " · exactitud ${"%.1f".format(it)}%" } ?: "") +
+                    ". Ya aparece en la web → Historial de conteos.",
+            )
+        } catch (e: retrofit2.HttpException) {
+            _inventory.update { it.copy(finishing = false, ok = false, message = "El servidor respondió ${e.code()} al cerrar el conteo.") }
+        } catch (e: Exception) {
+            _inventory.update { it.copy(finishing = false, ok = false, message = "Sin conexión con el servidor. Las lecturas quedan guardadas.") }
+        }
+    }
+
+    // ------------------------------------------------------------------ print labels
+    private val _print = MutableStateFlow(PrintUi())
+    val print = _print.asStateFlow()
+    @Volatile private var printCancel = false
+
+    fun setPrintLpn(t: String) = _print.update { it.copy(lpn = t.trim()) }
+
+    fun setPrintOnScan(on: Boolean) { settings.printOnScan = on; _print.update { it.copy(printOnScan = on) } }
+
+    /** Scanner Enter / BUSCAR button: brings the LPN from SAP; prints at once when "imprimir al escanear" is on. */
+    fun fetchLpn(raw: String = _print.value.lpn) {
+        val lpn = raw.trim()
+        if (lpn.isEmpty() || _print.value.loading || _print.value.printing) return
+        val auto = settings.printOnScan
+        _print.update { it.copy(lpn = lpn, loading = true, items = emptyList(), selected = emptySet(), qty = emptyMap(), result = null, ok = null) }
+        viewModelScope.launch {
+            val r = withContext(Dispatchers.IO) {
+                runCatching { LpnClient(settings.lpnUrl, settings.lpnUser, settings.lpnPassword).fetch(lpn) }
+            }
+            r.onFailure { e ->
+                _print.update { it.copy(loading = false, result = "No se pudo consultar el LPN: ${e.message ?: e.javaClass.simpleName}", ok = false) }
+            }
+            r.onSuccess { list ->
+                _print.update {
+                    it.copy(
+                        loading = false, items = list, selected = list.indices.toSet(),
+                        qty = list.indices.associateWith { i -> list[i].qty },
+                        result = if (list.isEmpty()) "No se encontró información para el LPN $lpn" else null,
+                        ok = if (list.isEmpty()) false else null,
+                    )
+                }
+                if (auto && list.isNotEmpty()) printSelected()
+            }
+        }
+    }
+
+    fun togglePrintItem(i: Int) = _print.update { it.copy(selected = if (i in it.selected) it.selected - i else it.selected + i) }
+
+    fun selectAllPrint(all: Boolean) = _print.update { it.copy(selected = if (all) it.items.indices.toSet() else emptySet()) }
+
+    fun setPrintQty(i: Int, q: Int) = _print.update {
+        val max = it.items.getOrNull(i)?.qty ?: 0
+        it.copy(qty = it.qty + (i to q.coerceIn(0, max)))
+    }
+
+    fun clearPrint() { if (!_print.value.printing) _print.update { PrintUi(history = it.history, printOnScan = it.printOnScan) } }
+
+    fun cancelPrint() { printCancel = true }
+
+    /** Prints the selected articles with the edited quantities. */
+    fun printSelected() {
+        val ui = _print.value
+        if (ui.printing) return
+        val list = ui.selected.sorted().mapNotNull { i ->
+            val item = ui.items.getOrNull(i) ?: return@mapNotNull null
+            val q = ui.qty[i] ?: item.qty
+            if (q > 0) item.copy(qty = q) else null
+        }
+        LabelPrintJob.validate(list)?.let { why -> _print.update { it.copy(result = why, ok = false) }; return }
+        val lpn = ui.lpn
+        val auto = settings.printOnScan
+        printCancel = false
+        _print.update { it.copy(printing = true, done = 0, total = list.sumOf { i -> i.qty }, progress = "Preparando…", result = null, ok = null) }
+        viewModelScope.launch {
+            try {
+                val setup = PrintSetup(
+                    normal = settings.printerConfig(rfid = false),
+                    rfid = settings.printerConfig(rfid = true),
+                    layout = settings.printLayout,
+                    normalLayout = settings.normalLabelLayout,
+                    autoCalibrateRfid = settings.autoCalibrateRfid,
+                )
+                val epcs = withContext(Dispatchers.IO) { allocatePrintEpcs(list) }
+                val result = withContext(Dispatchers.IO) {
+                    LabelPrintJob(
+                        lpn, list, setup, NetworkPrinterPort, { i -> epcs[i].orEmpty() },
+                        onProgress = { d, t, txt -> _print.update { it.copy(done = d, total = t, progress = txt) } },
+                        cancelled = { printCancel },
+                    ).run()
+                }
+                // Log file per LPN in Descargas/InventarioRFID (same information as the old app's log).
+                val logName = "Impresion_${lpn.filter { it.isLetterOrDigit() }.ifEmpty { "LPN" }}_" +
+                    java.text.SimpleDateFormat("yyyyMMdd_HHmmss", java.util.Locale.US).format(java.util.Date()) + ".txt"
+                val saved = withContext(Dispatchers.IO) {
+                    runCatching { Downloads.save(ctx, logName, "text/plain", LabelPrintJob.logText(result).toByteArray()) }.isSuccess
+                }
+                _print.update {
+                    val base = it.copy(
+                        printing = false, progress = "", ok = result.ok,
+                        result = result.message + if (saved) "\nRegistro: Descargas/InventarioRFID/$logName" else "",
+                        history = (result.entries.asReversed() + it.history).take(150),
+                    )
+                    // Scanner mode: leave the screen ready for the next LPN.
+                    if (auto && result.ok) base.copy(lpn = "", items = emptyList(), selected = emptySet(), qty = emptyMap()) else base
+                }
+            } catch (e: Exception) {
+                _print.update { it.copy(printing = false, progress = "", ok = false, result = "Error al imprimir: ${e.message ?: e.javaClass.simpleName}") }
+            }
+        }
+    }
+
+    /**
+     * EPCs for the RFID articles: from the server when configured (central serials, never repeated),
+     * otherwise random 38-bit serials like the old app.
+     */
+    private suspend fun allocatePrintEpcs(items: List<PriceItem>): Map<Int, List<String>> {
+        val used = HashSet<Long>()
+        val api = ctx.api()
+        return items.withIndex().filter { it.value.needsRfidLabel && it.value.qty > 0 }.associate { (i, item) ->
+            val gtin = requireNotNull(Sgtin96.normalizeGtin(item.ean.orEmpty())) { "EAN inválido: ${item.ean}" }
+            val fromServer = api?.let { a ->
+                runCatching { a.nextEpcs(EncodeReq(gtin, item.qty)).epcs }.getOrNull()
+                    ?.takeIf { l -> l.size == item.qty && l.all { e -> Sgtin96.decode(e)?.gtin14 == gtin } }
+            }
+            i to (fromServer ?: LabelPrintJob.randomEpcs(gtin, settings.companyPrefixLength, item.qty, used))
+        }
+    }
+
+    /** Configuración: checks that the printer answers on port 9100. */
+    fun testPrinter(rfid: Boolean) = viewModelScope.launch {
+        val ip = settings.printerConfig(rfid).ip
+        val name = if (rfid) "Impresora RFID" else "Impresora normal"
+        if (ip.isBlank()) { toast("$name: falta la IP"); return@launch }
+        val r = withContext(Dispatchers.IO) { PrinterUtils.sendZplToPrinterDetailed(ip, "~HS") }
+        toast(if (r.sent) "$name ($ip): conectada" else "$name: ${r.diagnostic}")
+    }
+
+    fun calibrateRfidPrinter() = viewModelScope.launch {
+        val ip = settings.printerConfig(rfid = true).ip
+        if (ip.isBlank()) { toast("Impresora RFID: falta la IP"); return@launch }
+        toast("Calibrando impresora RFID… (avanza algunas etiquetas)")
+        val r = withContext(Dispatchers.IO) { PrinterUtils.calibrateRfidTags(ip) }
+        toast(if (r.confirmed) "Calibración RFID confirmada" else "Calibración: ${r.error ?: r.diagnostic}")
     }
 
     // ------------------------------------------------------------------ settings

@@ -4,6 +4,12 @@ import android.content.Context
 import android.content.SharedPreferences
 import androidx.security.crypto.EncryptedSharedPreferences
 import androidx.security.crypto.MasterKey
+import com.aswgroup.rfidinventory.print.LabelSizeOption
+import com.aswgroup.rfidinventory.print.NormalLabelLayoutOption
+import com.aswgroup.rfidinventory.print.PrintDpiOption
+import com.aswgroup.rfidinventory.print.PrintLayoutOption
+import com.aswgroup.rfidinventory.print.PrintSpeedOption
+import com.aswgroup.rfidinventory.print.PrinterVisualConfig
 import com.aswgroup.rfidinventory.reader.ReadMode
 
 /** All settings, stored encrypted on the device (includes the SMB password and API key). */
@@ -67,5 +73,71 @@ class Settings(context: Context) {
         val start = prefs.getLong(k, 1_000_000L)
         prefs.edit().putLong(k, start + count).apply()
         return start until start + count
+    }
+
+    // ---------------------------------------------------------------- Store (tienda) — Conteo Inventario
+    /** Server site id of this device's store; -1 = not chosen. */
+    var storeId: Int get() = prefs.getInt("storeId", -1); set(v) = prefs.edit().putInt("storeId", v).apply()
+    var storeName: String get() = str("storeName"); set(v) = put("storeName", v)
+    /** Local session of the Conteo Inventario in progress (resumed when the screen is opened again); -1 = none. */
+    var inventorySession: Long get() = prefs.getLong("invSession", -1L); set(v) = prefs.edit().putLong("invSession", v).apply()
+
+    // ---------------------------------------------------------------- Label printing (Imprimir Etiquetas)
+    // SAP Integration Suite service that returns the articles of an LPN. User and password are entered
+    // here and kept encrypted (the old app had them written in its code).
+    var lpnUrl: String get() = str("lpnUrl", DEFAULT_LPN_URL); set(v) = put("lpnUrl", v.trim())
+    var lpnUser: String get() = str("lpnUser"); set(v) = put("lpnUser", v.trim())
+    var lpnPassword: String get() = str("lpnPass"); set(v) = put("lpnPass", v)
+
+    var printLayout: PrintLayoutOption
+        get() = PrintLayoutOption.fromName(str("printLayout", PrintLayoutOption.PANAMA.name))
+        set(v) = put("printLayout", v.name)
+    var normalLabelLayout: NormalLabelLayoutOption
+        get() = NormalLabelLayoutOption.fromName(str("normalLayout", NormalLabelLayoutOption.SIMPLE.name))
+        set(v) = put("normalLayout", v.name)
+    /** Calibrate the RFID printer once at the start of each LPN (old app default: on). */
+    var autoCalibrateRfid: Boolean
+        get() = prefs.getBoolean("autoCal", true)
+        set(v) = prefs.edit().putBoolean("autoCal", v).apply()
+    /** Scanning an LPN prints it right away (old "modo escáner"). */
+    var printOnScan: Boolean
+        get() = prefs.getBoolean("printOnScan", false)
+        set(v) = prefs.edit().putBoolean("printOnScan", v).apply()
+
+    /** rfid = true: printer with RFID labels (articles without factory tag); false: normal price-label printer. */
+    fun printerConfig(rfid: Boolean): PrinterVisualConfig {
+        val k = if (rfid) "prR_" else "prN_"
+        val d = if (rfid) PrinterVisualConfig.rfidDefault() else PrinterVisualConfig.normalDefault()
+        return d.copy(
+            ip = str(k + "ip"),
+            labelSize = LabelSizeOption.fromName(prefs.getString(k + "size", null)),
+            dpi = PrintDpiOption.fromDpi(prefs.getInt(k + "dpi", d.dpi.dotsPerInch)),
+            speed = PrintSpeedOption.fromIps(prefs.getInt(k + "speed", d.speed.ips)),
+            darkness = prefs.getInt(k + "dark", d.darkness).coerceIn(0, 30),
+            offsetX = prefs.getInt(k + "offX", d.offsetX),
+            offsetY = prefs.getInt(k + "offY", d.offsetY),
+            scale = prefs.getFloat(k + "scale", d.scale).coerceIn(0.80f, 1.30f),
+            rfidProgramPosition = prefs.getString(k + "pos", null)?.ifBlank { null },
+        )
+    }
+
+    fun savePrinterConfig(rfid: Boolean, c: PrinterVisualConfig) {
+        val k = if (rfid) "prR_" else "prN_"
+        prefs.edit()
+            .putString(k + "ip", c.ip.trim())
+            .putString(k + "size", c.labelSize.name)
+            .putInt(k + "dpi", c.dpi.dotsPerInch)
+            .putInt(k + "speed", c.speed.ips)
+            .putInt(k + "dark", c.darkness.coerceIn(0, 30))
+            .putInt(k + "offX", c.offsetX)
+            .putInt(k + "offY", c.offsetY)
+            .putFloat(k + "scale", c.scale.coerceIn(0.80f, 1.30f))
+            .putString(k + "pos", c.rfidProgramPosition.orEmpty())
+            .apply()
+    }
+
+    companion object {
+        const val DEFAULT_LPN_URL =
+            "https://asw-integration-suite-pro-1qzxr3bc.it-cpi019-rt.cfapps.us10-002.hana.ondemand.com/http/lpn"
     }
 }

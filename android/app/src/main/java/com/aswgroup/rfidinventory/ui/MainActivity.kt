@@ -80,7 +80,8 @@ fun App(vm: MainViewModel) {
                     Text(
                         when (screen) {
                             Screen.MENU -> "ASW-RFID"
-                            Screen.COUNTS -> "Conteos de Inventario"
+                            Screen.COUNTS -> "Identificar RFID"
+                            Screen.INVENTORY -> "Conteo Inventario"
                             Screen.COUNT -> active?.name ?: "Conteo"
                             Screen.LOCATE -> "Búsqueda de Artículo"
                             Screen.ENCODE -> "Grabar Etiquetas RFID"
@@ -100,6 +101,7 @@ fun App(vm: MainViewModel) {
             },
             actions = {
                 if (screen == Screen.COUNTS) IconButton(onClick = { vm.go(Screen.MENU) }) { Icon(Icons.Filled.Home, "Menú") }
+                if (screen == Screen.INVENTORY) InventorySyncAction(vm)
             },
         )
     }) { pad ->
@@ -108,11 +110,12 @@ fun App(vm: MainViewModel) {
                 Screen.MENU -> Unit
                 Screen.COUNTS -> HomeScreen(vm)
                 Screen.COUNT -> CountScreen(vm)
+                Screen.INVENTORY -> InventoryScreen(vm)
                 Screen.LOCATE -> LocateScreen(vm)
                 Screen.ENCODE -> EncodeScreen(vm)
                 Screen.SETTINGS -> SettingsScreen(vm)
                 Screen.RECEIVE -> ComingSoon("Recibir Mercancía", "Aquí se verificará con RFID la mercancía que llega (contra la entrega o el traslado esperado).")
-                Screen.PRINT -> ComingSoon("Imprimir Etiquetas", "Aquí se imprimirán etiquetas RFID en impresoras Zebra (ZD621R / ZT411R), grabando el EPC al imprimir.")
+                Screen.PRINT -> PrintScreen(vm)
             }
         }
     }

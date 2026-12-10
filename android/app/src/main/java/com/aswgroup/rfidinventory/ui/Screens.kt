@@ -92,7 +92,12 @@ fun HomeScreen(vm: MainViewModel) {
             }
         }
         item {
-            Text("Nuevo conteo", fontWeight = FontWeight.SemiBold, modifier = Modifier.padding(top = 8.dp))
+            Text(
+                "Lea los artículos para identificar cuáles traen RFID de fábrica (EAN y cantidad) y exportar la lista. " +
+                    "Para contar la tienda contra el inventario use Conteo Inventario.",
+                fontSize = 12.sp, color = Color.Gray, modifier = Modifier.padding(top = 8.dp),
+            )
+            Text("Nueva identificación", fontWeight = FontWeight.SemiBold, modifier = Modifier.padding(top = 8.dp))
             Row(verticalAlignment = Alignment.CenterVertically) {
                 OutlinedTextField(newName, { newName = it }, placeholder = { Text("Nombre (opcional)") }, singleLine = true, modifier = Modifier.weight(1f))
                 Spacer(Modifier.width(8.dp))
@@ -102,12 +107,12 @@ fun HomeScreen(vm: MainViewModel) {
         if (vm.settings.serverEnabled) {
             item {
                 Row(verticalAlignment = Alignment.CenterVertically) {
-                    Text("Sesiones del servidor", fontWeight = FontWeight.SemiBold, modifier = Modifier.weight(1f))
+                    Text("Conteos del servidor", fontWeight = FontWeight.SemiBold, modifier = Modifier.weight(1f))
                     TextButton(onClick = { vm.refreshServer() }) { Text("Actualizar") }
                 }
                 if (pending > 0) Text("$pending lecturas pendientes de subir", color = Color.Gray, fontSize = 13.sp)
             }
-            if (server.isEmpty()) item { Text("No hay sesiones abiertas en el servidor.", color = Color.Gray) }
+            if (server.isEmpty()) item { Text("No hay conteos abiertos en el servidor.", color = Color.Gray) }
             items(server, key = { "s${it.id}" }) { s ->
                 Card(Modifier.fillMaxWidth().clickable { vm.openServerSession(s) }) {
                     Column(Modifier.padding(14.dp)) {
@@ -117,8 +122,8 @@ fun HomeScreen(vm: MainViewModel) {
                 }
             }
         }
-        item { Text("Conteos en este equipo", fontWeight = FontWeight.SemiBold, modifier = Modifier.padding(top = 8.dp)) }
-        if (sessions.isEmpty()) item { Text("Todavía no hay conteos.", color = Color.Gray) }
+        item { Text("Lecturas guardadas en este equipo", fontWeight = FontWeight.SemiBold, modifier = Modifier.padding(top = 8.dp)) }
+        if (sessions.isEmpty()) item { Text("Todavía no hay lecturas.", color = Color.Gray) }
         items(sessions, key = { "l${it.id}" }) { s ->
             Card(Modifier.fillMaxWidth().clickable { vm.openSession(s.id) }) {
                 Row(Modifier.padding(14.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -301,81 +306,95 @@ fun LocateScreen(vm: MainViewModel) {
     val p = ui.proximity
     val currentP by rememberUpdatedState(p)
     LaunchedEffect(busy) { while (busy) { if (currentP > 0) Beeper.proximity(currentP); delay(50) } }
+    val keyboard = androidx.compose.ui.platform.LocalSoftwareKeyboardController.current
+    val focusManager = androidx.compose.ui.platform.LocalFocusManager.current
+    // Starting a search hides the on-screen keyboard, so the unit list below gets the whole screen.
+    fun search() { keyboard?.hide(); focusManager.clearFocus(); vm.searchFor(ui.target) }
 
     // Cursor inside the scan box when the screen opens (and after switching EAN/UID),
     // so the TC22 scanner (DataWedge keystrokes) types straight into it.
     val focus = remember { androidx.compose.ui.focus.FocusRequester() }
     LaunchedEffect(ui.mode) { delay(150); runCatching { focus.requestFocus() } }
 
-    Column(Modifier.fillMaxSize().padding(16.dp)) {
-        Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth()) {
-            Text("Buscar por", fontWeight = FontWeight.SemiBold, modifier = Modifier.weight(1f))
-            Text("EAN", fontWeight = FontWeight.Medium, color = if (byUid) Color.Gray else MaterialThemePrimary(),
-                modifier = Modifier.clickable { vm.setLocateMode(LocateMode.EAN) }.padding(horizontal = 6.dp))
-            Switch(checked = byUid, onCheckedChange = { vm.setLocateMode(if (it) LocateMode.UID else LocateMode.EAN) })
-            Text("UID", fontWeight = FontWeight.Medium, color = if (byUid) MaterialThemePrimary() else Color.Gray,
-                modifier = Modifier.clickable { vm.setLocateMode(LocateMode.UID) }.padding(start = 6.dp))
-        }
-        OutlinedTextField(
-            ui.target, { vm.setLocateTarget(it.trim()) },
-            label = { Text(if (byUid) "UID / EPC (24 caracteres)" else "EAN (escanee o escriba)") },
-            singleLine = true,
-            textStyle = androidx.compose.ui.text.TextStyle(fontFamily = if (byUid) FontFamily.Monospace else FontFamily.Default),
-            keyboardOptions = KeyboardOptions(
-                keyboardType = if (byUid) KeyboardType.Ascii else KeyboardType.Number, imeAction = ImeAction.Search,
-            ),
-            // The scanner sends Enter after the code: start searching right away.
-            keyboardActions = KeyboardActions(onSearch = { vm.searchFor(ui.target) }, onDone = { vm.searchFor(ui.target) }),
-            modifier = Modifier.fillMaxWidth().padding(top = 8.dp).focusRequester(focus),
-        )
-        Text(
-            if (byUid) "Busca UNA prenda exacta. Tip: toque un UID en la lista del conteo."
-            else "Busca cualquier unidad de este EAN (si faltan ceros adelante se agregan solos).",
-            fontSize = 12.sp, color = Color.Gray, modifier = Modifier.padding(top = 4.dp),
-        )
-
-        val size = if (byUid) 220.dp else 130.dp
-        Box(Modifier.padding(top = 16.dp).size(size).background(lerpColor(p), CircleShape).align(Alignment.CenterHorizontally),
-            contentAlignment = Alignment.Center) {
-            Text(if (busy) "$p" else "—", fontSize = if (byUid) 64.sp else 44.sp, fontWeight = FontWeight.Bold, color = Color.White)
-        }
-        Text(
-            when {
-                !busy -> "Presione BUSCAR o el gatillo"
-                byUid -> "Más alto = más cerca · pitido más rápido"
-                ui.units.isEmpty() -> "Buscando unidades de este EAN…"
-                else -> "La unidad más cercana"
-            },
-            color = Color.Gray, fontSize = 13.sp, modifier = Modifier.padding(top = 6.dp).align(Alignment.CenterHorizontally),
-        )
-
-        if (!byUid) {
-            if (ui.units.isNotEmpty()) {
-                Text("${ui.units.size} unidad(es) detectada(s)", fontWeight = FontWeight.SemiBold, modifier = Modifier.padding(top = 12.dp))
-                Text("Toque una para buscar esa prenda exacta", fontSize = 11.sp, color = Color.Gray)
+    // Everything above the BUSCAR button scrolls as ONE list (header + units found), so on a TC21/TC22
+    // the UIDs are always reachable by scrolling, even with the keyboard open. The circle shrinks once
+    // units appear, to leave room for the list.
+    val compact = !byUid && ui.units.isNotEmpty()
+    Column(Modifier.fillMaxSize().padding(horizontal = 16.dp)) {
+        LazyColumn(Modifier.weight(1f).fillMaxWidth()) {
+            item {
+                Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth().padding(top = 8.dp)) {
+                    Text("Buscar por", fontWeight = FontWeight.SemiBold, modifier = Modifier.weight(1f))
+                    Text("EAN", fontWeight = FontWeight.Medium, color = if (byUid) Color.Gray else MaterialThemePrimary(),
+                        modifier = Modifier.clickable { vm.setLocateMode(LocateMode.EAN) }.padding(horizontal = 6.dp))
+                    Switch(checked = byUid, onCheckedChange = { vm.setLocateMode(if (it) LocateMode.UID else LocateMode.EAN) })
+                    Text("UID", fontWeight = FontWeight.Medium, color = if (byUid) MaterialThemePrimary() else Color.Gray,
+                        modifier = Modifier.clickable { vm.setLocateMode(LocateMode.UID) }.padding(start = 6.dp))
+                }
             }
-            LazyColumn(Modifier.weight(1f)) {
+            item {
+                OutlinedTextField(
+                    ui.target, { vm.setLocateTarget(it.trim()) },
+                    label = { Text(if (byUid) "UID / EPC (24 caracteres)" else "EAN (escanee o escriba)") },
+                    singleLine = true,
+                    textStyle = androidx.compose.ui.text.TextStyle(fontFamily = if (byUid) FontFamily.Monospace else FontFamily.Default),
+                    keyboardOptions = KeyboardOptions(
+                        keyboardType = if (byUid) KeyboardType.Ascii else KeyboardType.Number, imeAction = ImeAction.Search,
+                    ),
+                    // The scanner sends Enter after the code: start searching right away.
+                    keyboardActions = KeyboardActions(onSearch = { search() }, onDone = { search() }),
+                    modifier = Modifier.fillMaxWidth().padding(top = 4.dp).focusRequester(focus),
+                )
+                Text(
+                    if (byUid) "Busca UNA prenda exacta. Tip: toque un UID en la lista del conteo."
+                    else "Busca cualquier unidad de este EAN (si faltan ceros adelante se agregan solos).",
+                    fontSize = 12.sp, color = Color.Gray, modifier = Modifier.padding(top = 4.dp),
+                )
+            }
+            item {
+                val size = when { byUid -> 200.dp; compact -> 84.dp; else -> 130.dp }
+                Column(Modifier.fillMaxWidth().padding(top = 12.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+                    Box(Modifier.size(size).background(lerpColor(p), CircleShape), contentAlignment = Alignment.Center) {
+                        Text(if (busy) "$p" else "—", fontSize = when { byUid -> 60.sp; compact -> 30.sp; else -> 44.sp },
+                            fontWeight = FontWeight.Bold, color = Color.White)
+                    }
+                    Text(
+                        when {
+                            !busy -> "Presione BUSCAR o el gatillo"
+                            byUid -> "Más alto = más cerca · pitido más rápido"
+                            ui.units.isEmpty() -> "Buscando unidades de este EAN…"
+                            else -> "La unidad más cercana"
+                        },
+                        color = Color.Gray, fontSize = 13.sp, modifier = Modifier.padding(top = 6.dp),
+                    )
+                }
+            }
+            if (!byUid && ui.units.isNotEmpty()) {
+                item {
+                    Text("${ui.units.size} unidad(es) detectada(s)", fontWeight = FontWeight.SemiBold, modifier = Modifier.padding(top = 12.dp))
+                    Text("Toque una para buscar esa prenda exacta", fontSize = 11.sp, color = Color.Gray)
+                    HorizontalDivider(Modifier.padding(top = 4.dp))
+                }
                 items(ui.units, key = { it.epc }) { u ->
                     Row(
                         Modifier.fillMaxWidth().clickable { vm.locateUnit(u.epc) }
                             .background(if (u == ui.units.first()) Color(0xFFEEF3FF) else Color.Transparent)
-                            .padding(vertical = 7.dp),
+                            .padding(vertical = 9.dp),
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
                         Text(u.epc, fontFamily = FontFamily.Monospace, fontSize = 12.sp, maxLines = 1, modifier = Modifier.weight(1f))
-                        Box(Modifier.width(56.dp).height(8.dp).background(Color(0xFFE6E8EE), RoundedCornerShape(4.dp))) {
+                        Box(Modifier.width(48.dp).height(8.dp).background(Color(0xFFE6E8EE), RoundedCornerShape(4.dp))) {
                             Box(Modifier.fillMaxWidth(u.proximity / 100f).height(8.dp).background(MaterialThemePrimary(), RoundedCornerShape(4.dp)))
                         }
-                        Text("${u.rssi} dBm", fontFamily = FontFamily.Monospace, fontSize = 12.sp, modifier = Modifier.width(64.dp), textAlign = TextAlign.End)
+                        Text("${u.rssi} dBm", fontFamily = FontFamily.Monospace, fontSize = 12.sp, modifier = Modifier.width(60.dp), textAlign = TextAlign.End)
                     }
                     HorizontalDivider(color = Color(0xFFEEEEEE))
                 }
             }
-        } else {
-            Spacer(Modifier.weight(1f))
+            item { Spacer(Modifier.height(8.dp)) }
         }
 
-        Button(onClick = { if (busy) vm.stopReader() else vm.searchFor(ui.target) }, modifier = Modifier.fillMaxWidth().height(60.dp)) {
+        Button(onClick = { if (busy) vm.stopReader() else search() }, modifier = Modifier.fillMaxWidth().height(56.dp).padding(bottom = 4.dp)) {
             Text(if (busy) "DETENER" else "BUSCAR", fontSize = 18.sp)
         }
     }
@@ -435,6 +454,8 @@ fun SettingsScreen(vm: MainViewModel) {
     var cpLen by remember { mutableStateOf(s.companyPrefixLength.toString()) }
 
     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        StoreSettingsSection(vm)
+
         Section("Lector")
         Row(verticalAlignment = Alignment.CenterVertically) {
             Text("Usar lector simulado (sin RFD40)", Modifier.weight(1f)); Switch(sim, { sim = it; vm.setSimulator(it) })
@@ -469,6 +490,8 @@ fun SettingsScreen(vm: MainViewModel) {
         Field("Largo del prefijo de empresa GS1 (6-12)", cpLen, number = true) {
             cpLen = it; it.toIntOrNull()?.let { n -> if (n in 6..12) s.companyPrefixLength = n }
         }
+
+        PrintSettingsSection(vm)
 
         Text("ID del equipo: ${vm.deviceId}", fontSize = 12.sp, color = Color.Gray, textAlign = TextAlign.Center, modifier = Modifier.fillMaxWidth().padding(top = 16.dp))
     }

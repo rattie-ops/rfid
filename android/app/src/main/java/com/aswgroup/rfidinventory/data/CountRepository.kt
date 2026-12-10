@@ -106,6 +106,12 @@ class CountRepository(private val dao: CountDao) {
         )
     }
 
+    /** Units read per GTIN-14, all of them (the [live] list keeps only the top 300). */
+    fun countsByGtin14(): Map<String, Int> =
+        byEan.entries.associate { it.key.padStart(14, '0') to it.value.get() }
+
+    fun withoutEanCount(): Int = withoutEan.get()
+
     suspend fun clear() {
         val sid = sessionId ?: return
         sessionId = null              // stop accepting reads while clearing

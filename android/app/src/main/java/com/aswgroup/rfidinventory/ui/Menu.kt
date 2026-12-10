@@ -5,6 +5,7 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -21,6 +22,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.AssignmentTurnedIn
+import androidx.compose.material.icons.filled.Inventory
 import androidx.compose.material.icons.filled.LocalOffer
 import androidx.compose.material.icons.filled.LocalShipping
 import androidx.compose.material.icons.filled.Print
@@ -53,12 +55,13 @@ private data class MenuItem(
 )
 
 private val ITEMS = listOf(
-    MenuItem(1, "Conteos de Inventario", "Contar con el RFD40", Icons.Filled.AssignmentTurnedIn, Color(0xFF1F3864), Color(0xFFDCE6F7), Screen.COUNTS),
-    MenuItem(2, "Búsqueda de Artículo", "Por EAN o UID", Icons.Filled.Search, Color(0xFF0B7A75), Color(0xFFD5F2EF), Screen.LOCATE),
-    MenuItem(3, "Recibir Mercancía", "Verificar llegadas", Icons.Filled.LocalShipping, Color(0xFFB35C00), Color(0xFFFBE7D0), Screen.RECEIVE),
-    MenuItem(4, "Grabar Etiquetas RFID", "Codificar EPC", Icons.Filled.LocalOffer, Color(0xFF6B3FA0), Color(0xFFE9DDF7), Screen.ENCODE),
-    MenuItem(5, "Imprimir Etiquetas", "Impresora Zebra", Icons.Filled.Print, Color(0xFF2E6B2E), Color(0xFFDDF0DD), Screen.PRINT),
-    MenuItem(6, "Configuración", "Lector, servidor, red", Icons.Filled.Settings, Color(0xFF4A4F5A), Color(0xFFE6E8EC), Screen.SETTINGS),
+    MenuItem(1, "Conteo Inventario", "Por categoría vs esperado", Icons.Filled.Inventory, Color(0xFF1F3864), Color(0xFFDCE6F7), Screen.INVENTORY),
+    MenuItem(2, "Identificar RFID", "Artículos con RFID de fábrica", Icons.Filled.AssignmentTurnedIn, Color(0xFF8A3B12), Color(0xFFF8E1D5), Screen.COUNTS),
+    MenuItem(3, "Búsqueda de Artículo", "Por EAN o UID", Icons.Filled.Search, Color(0xFF0B7A75), Color(0xFFD5F2EF), Screen.LOCATE),
+    MenuItem(4, "Recibir Mercancía", "Verificar llegadas", Icons.Filled.LocalShipping, Color(0xFFB35C00), Color(0xFFFBE7D0), Screen.RECEIVE),
+    MenuItem(5, "Grabar Etiquetas RFID", "Codificar EPC", Icons.Filled.LocalOffer, Color(0xFF6B3FA0), Color(0xFFE9DDF7), Screen.ENCODE),
+    MenuItem(6, "Imprimir Etiquetas", "Por LPN · precio y RFID", Icons.Filled.Print, Color(0xFF2E6B2E), Color(0xFFDDF0DD), Screen.PRINT),
+    MenuItem(7, "Configuración", "Tienda, lector, servidor", Icons.Filled.Settings, Color(0xFF4A4F5A), Color(0xFFE6E8EC), Screen.SETTINGS),
 )
 
 /** Start screen: header with logo + reader status, and a 2-column grid of big tiles. */
@@ -95,14 +98,23 @@ fun MenuScreen(vm: MainViewModel) {
             Text(vm.deviceId, color = Color(0xFFC9D6EE), fontSize = 12.sp)
         }
 
-        // ---- tiles (2 columns)
-        Column(
-            Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(16.dp),
-            verticalArrangement = Arrangement.spacedBy(12.dp),
-        ) {
-            ITEMS.chunked(2).forEach { row ->
-                Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                    row.forEach { item -> Tile(item, Modifier.weight(1f)) { vm.openFromMenu(item.screen) } }
+        // ---- tiles (2 columns). The tile height is computed from the free height, so all the options fit
+        // on the screen of a TC21 (5") and a TC22 (6"); below a minimum size it scrolls instead of cutting.
+        BoxWithConstraints(Modifier.weight(1f).fillMaxWidth()) {
+            val rows = (ITEMS.size + 1) / 2
+            val pad = 12.dp
+            val gap = 10.dp
+            val fit = (maxHeight - pad * 2 - gap * (rows - 1)) / rows
+            val tileHeight = fit.coerceIn(88.dp, 150.dp)
+            val compact = tileHeight < 124.dp || maxWidth < 340.dp
+            Column(
+                Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(pad),
+                verticalArrangement = Arrangement.spacedBy(gap),
+            ) {
+                ITEMS.chunked(2).forEach { row ->
+                    Row(horizontalArrangement = Arrangement.spacedBy(gap)) {
+                        row.forEach { item -> Tile(item, Modifier.weight(1f).height(tileHeight), compact) { vm.openFromMenu(item.screen) } }
+                    }
                 }
             }
         }
@@ -113,23 +125,26 @@ fun MenuScreen(vm: MainViewModel) {
 
 @OptIn(androidx.compose.material3.ExperimentalMaterial3Api::class)
 @Composable
-private fun Tile(item: MenuItem, modifier: Modifier, onClick: () -> Unit) {
+private fun Tile(item: MenuItem, modifier: Modifier, compact: Boolean, onClick: () -> Unit) {
     Card(
         onClick = onClick,
-        modifier = modifier.heightIn(min = 150.dp),
-        shape = RoundedCornerShape(18.dp),
+        modifier = modifier,
+        shape = RoundedCornerShape(if (compact) 14.dp else 18.dp),
         colors = CardDefaults.cardColors(containerColor = Color.White),
         elevation = CardDefaults.cardElevation(defaultElevation = 1.dp),
     ) {
-        Box(Modifier.fillMaxWidth().padding(14.dp)) {
-            Text("${item.n}", color = Color(0xFFC4C6D0), fontWeight = FontWeight.Bold, fontSize = 13.sp, modifier = Modifier.align(Alignment.TopEnd))
+        Box(Modifier.fillMaxSize().padding(if (compact) 10.dp else 14.dp)) {
+            Text("${item.n}", color = Color(0xFFC4C6D0), fontWeight = FontWeight.Bold, fontSize = 12.sp, modifier = Modifier.align(Alignment.TopEnd))
             Column {
-                Box(Modifier.size(54.dp).background(item.tint, RoundedCornerShape(16.dp)), contentAlignment = Alignment.Center) {
-                    Icon(item.icon, contentDescription = null, tint = item.color, modifier = Modifier.size(30.dp))
+                val box = if (compact) 38.dp else 54.dp
+                Box(Modifier.size(box).background(item.tint, RoundedCornerShape(if (compact) 11.dp else 16.dp)), contentAlignment = Alignment.Center) {
+                    Icon(item.icon, contentDescription = null, tint = item.color, modifier = Modifier.size(if (compact) 22.dp else 30.dp))
                 }
-                Spacer(Modifier.height(10.dp))
-                Text(item.title, fontWeight = FontWeight.Bold, fontSize = 16.sp, lineHeight = 19.sp, color = Color(0xFF1B1B1F))
-                Text(item.subtitle, fontSize = 12.sp, color = Color(0xFF74777F), modifier = Modifier.padding(top = 4.dp))
+                Spacer(Modifier.height(if (compact) 6.dp else 10.dp))
+                Text(item.title, fontWeight = FontWeight.Bold, fontSize = if (compact) 14.sp else 16.sp, lineHeight = if (compact) 16.sp else 19.sp,
+                    color = Color(0xFF1B1B1F), maxLines = 2, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
+                Text(item.subtitle, fontSize = if (compact) 11.sp else 12.sp, color = Color(0xFF74777F), maxLines = if (compact) 1 else 2,
+                    overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis, modifier = Modifier.padding(top = 2.dp))
             }
         }
     }
