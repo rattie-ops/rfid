@@ -1,4 +1,0 @@
--keep class com.zebra.** { *; }
--dontwarn com.zebra.**
--dontwarn jcifs.**
--dontwarn org.bouncycastle.**
