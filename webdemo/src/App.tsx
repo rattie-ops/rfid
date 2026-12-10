@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useState } from "react";
 import { CountSession, DEMO, DashRow, Product, Result, Site, downloadResults, get, post, upload } from "./api";
 import Logo from "./Logo";
+import DownloadApp from "./DownloadApp";
 
 // ------------------------------------------------------------------ helpers
 function useRoute() {
@@ -28,6 +29,9 @@ function useLoad<T>(path: string | null, deps: unknown[] = [], pollMs?: number) 
   }, [path, tick, ...deps]);
   return { data, error, reload: () => setTick((x) => x + 1) };
 }
+
+/** confirm() that also works where dialogs are blocked (embedded previews): then it just proceeds. */
+const ask = (m: string) => { try { return window.self !== window.top ? true : confirm(m); } catch { return true; } };
 
 const fmt = (d: string | null) => (d ? new Date(d).toLocaleString("es-PA") : "—");
 const STATUS: Record<string, string> = { open: "abierta", counting: "contando", closed: "cerrada", approved: "aprobada", posted: "enviada" };
@@ -166,17 +170,20 @@ function SessionDetail({ id }: { id: number }) {
               <input type="file" accept=".csv" hidden onChange={(e) => e.target.files?.[0] && act(() => upload(`/sessions/${id}/expected/import`, e.target.files![0]), (r) => `Cargadas ${r.lines} líneas, ${r.unmatched_count} artículo(s) sin coincidencia`)} />
             </label>
             {s.site_system !== "csv" && <button className="secondary" onClick={() => act(() => post(`/sessions/${id}/expected/pull`), (r) => `Traídas ${r.lines} líneas de ${SYSTEM[s.site_system]}`)}>Traer esperado de {SYSTEM[s.site_system] ?? s.site_system}</button>}
-            <button onClick={() => confirm("¿Cerrar la sesión y conciliar?") && act(() => post(`/sessions/${id}/close`), (r) => `Conciliado: exactitud ${r.accuracy_pct ?? "—"}%, sobrantes ${r.over}, faltantes ${r.under}`)}>Cerrar y conciliar</button>
+            <button onClick={() => ask("¿Cerrar la sesión y conciliar?") && act(() => post(`/sessions/${id}/close`), (r) => `Conciliado: exactitud ${r.accuracy_pct ?? "—"}%, sobrantes ${r.over}, faltantes ${r.under}`)}>Cerrar y conciliar</button>
           </>
         )}
         {s.status === "closed" && (
           <>
             <button className="secondary" onClick={() => act(() => post(`/sessions/${id}/reopen`), () => "Reabierta para recontar")}>Reabrir para recontar</button>
-            <button onClick={() => confirm("¿Aprobar todas las diferencias?") && act(() => post(`/sessions/${id}/approve`, { user: "web" }), () => "Aprobada")}>Aprobar</button>
+            <button onClick={() => ask("¿Aprobar todas las diferencias?") && act(() => post(`/sessions/${id}/approve`, { user: "web" }), () => "Aprobada")}>Aprobar</button>
           </>
         )}
         {s.status === "approved" && <button onClick={() => act(() => post(`/sessions/${id}/post`), (r) => r.message ?? r.filename ?? `Enviado (${r.status_code ?? "ok"})`)}>Enviar a {SYSTEM[s.site_system] ?? s.site_system}</button>}
-        {showResults && <button className="secondary" onClick={() => downloadResults(id)}>Exportar CSV</button>}
+        {showResults && <button className="secondary" onClick={() => {
+          if (window.self !== window.top) setMsg("En esta vista previa no se pueden descargar archivos; en GitHub Pages o en el servidor sí.");
+          else downloadResults(id);
+        }}>Exportar CSV</button>}
       </div>
       {msg && <div className="ok">{msg}</div>}
       <Err msg={err} />
@@ -281,7 +288,7 @@ function Products() {
 export default function App() {
   const route = useRoute();
   const [page, id] = route;
-  const nav = [["", "Panel"], ["sessions", "Sesiones"], ["sites", "Sitios"], ["products", "Productos"]];
+  const nav = [["", "Panel"], ["sessions", "Sesiones"], ["sites", "Sitios"], ["products", "Productos"], ["app", "📱 Descargar app"]];
   return (
     <div className="layout">
       <nav>
@@ -292,7 +299,7 @@ export default function App() {
             <b>Modo demo</b>
             <span>Datos de ejemplo guardados solo en este navegador. No se conecta a los TC22 ni a Oracle / Retail Pro.</span>
             <button className="secondary" onClick={async () => {
-              if (!confirm("¿Borrar todo y volver a los datos de ejemplo?")) return;
+              if (!ask("¿Borrar todo y volver a los datos de ejemplo?")) return;
               const { resetDemo } = await import("./demo"); resetDemo(); location.hash = "#/"; location.reload();
             }}>Reiniciar demo</button>
           </div>
@@ -303,6 +310,7 @@ export default function App() {
           : page === "sessions" ? <Sessions />
           : page === "sites" ? <Sites />
           : page === "products" ? <Products />
+          : page === "app" ? <DownloadApp />
           : <Dashboard />}
       </main>
     </div>
