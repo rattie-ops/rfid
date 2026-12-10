@@ -7,13 +7,25 @@ plugins {
 
 android {
     namespace = "com.aswgroup.rfidinventory"
-    compileSdk = 35
+    compileSdk = 36
     defaultConfig {
         applicationId = "com.aswgroup.rfidinventory"
         minSdk = 29          // TC22 ships with Android 13/14; RFD40 needs Android 10+
-        targetSdk = 35
-        versionCode = 1
-        versionName = "1.0.0"
+        targetSdk = 36
+        // VERSION_CODE comes from the GitHub workflow (number of commits), so every published APK is newer.
+        val vCode = System.getenv("VERSION_CODE")?.toIntOrNull() ?: 1
+        versionCode = vCode
+        versionName = "1.0.$vCode"
+    }
+    signingConfigs {
+        // Fixed key committed with the project: every build (any PC or GitHub run) has the SAME signature,
+        // so a new APK installs over the previous one without uninstalling. Keep the repo private.
+        getByName("debug") {
+            storeFile = file("asw-debug.keystore")
+            storePassword = "android"
+            keyAlias = "androiddebugkey"
+            keyPassword = "android"
+        }
     }
     buildTypes {
         release {
