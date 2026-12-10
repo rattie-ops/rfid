@@ -1,8 +1,10 @@
-name: Web demo (GitHub Pages)
+# Builds the Android APK + the web demo and publishes both on GitHub Pages.
+# Setup: Settings → Pages → Source: "GitHub Actions".
+name: Web demo + APK (GitHub Pages)
 on:
   push:
     branches: [ main, master ]
-    paths: [ 'webdemo/**', '.github/workflows/pages.yml' ]
+    paths: [ 'webdemo/**', 'android/**', '.github/workflows/pages.yml' ]
   workflow_dispatch:
 permissions:
   contents: read
@@ -14,15 +16,33 @@ concurrency:
 jobs:
   build:
     runs-on: ubuntu-latest
-    defaults:
-      run:
-        working-directory: webdemo
     steps:
       - uses: actions/checkout@v4
+        with: { fetch-depth: 0 }          # full history: version code = number of commits
+      - name: Version
+        run: echo "VERSION_CODE=$(git rev-list --count HEAD)" >> $GITHUB_ENV
+      # ---- Android APK
+      - uses: actions/setup-java@v4
+        with: { java-version: '17', distribution: 'temurin' }
+      - uses: gradle/actions/setup-gradle@v4
+        with: { gradle-version: '8.11.1' }
+      - name: Build APK
+        working-directory: android
+        run: gradle :app:assembleDebug --stacktrace
+      # ---- Web demo
       - uses: actions/setup-node@v4
         with: { node-version: '22' }
-      - run: npm install
-      - run: npm run build:demo
+      - name: Build web
+        working-directory: webdemo
+        run: |
+          npm install
+          npm run build:demo
+      # ---- Put the APK + version info next to the web
+      - name: Add APK to site
+        run: |
+          cp android/app/build/outputs/apk/debug/app-debug.apk webdemo/dist/asw-rfid.apk
+          echo "{\"version\":\"1.0.${VERSION_CODE}\",\"date\":\"$(date -u +%Y-%m-%dT%H:%M:%SZ)\",\"commit\":\"${GITHUB_SHA}\"}" > webdemo/dist/version.json
+          touch webdemo/dist/.nojekyll
       - uses: actions/upload-pages-artifact@v3
         with: { path: webdemo/dist }
   deploy:
