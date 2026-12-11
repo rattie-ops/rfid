@@ -88,3 +88,6 @@ export type HistoryRow = {
   days_since: number | null; is_latest: boolean; overdue: boolean;
 };
 export type DashRow = { site_id: number; site: string; type: string; system: string; open_sessions: number; last_count: string | null; last_accuracy_pct: number | null };
+export type LabelTemplateRow = { id: string; layout: string; size: string; type: string; version: number; edited: boolean; by: string; at: string | null };
+export type LabelTemplateVersion = { v: number; zpl: string; by: string; at: string | null; note: string };
+export type LabelTemplate = LabelTemplateRow & { zpl: string; versions: LabelTemplateVersion[] };

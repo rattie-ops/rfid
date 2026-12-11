@@ -1,5 +1,6 @@
-import { useEffect, useMemo, useState } from "react";
-import { CountSession, DEMO, DashRow, HistoryRow, Product, Result, Site, download, get, patch, post, upload } from "./api";
+import { useEffect, useMemo, useRef, useState } from "react";
+import { CountSession, DEMO, DashRow, HistoryRow, LabelTemplate, LabelTemplateRow, Product, Result, Site, download, get, patch, post, upload } from "./api";
+import { AUTO_FIELDS, FIELDS, SAMPLES, designWarnings, drawZpl, fieldValues, fillTemplate } from "./zplPreview";
 import Logo from "./Logo";
 import DownloadApp from "./DownloadApp";
 
@@ -365,10 +366,147 @@ function History() {
   );
 }
 
+// ------------------------------------------------------------------ Diseños de etiqueta
+const TYPE_BADGE: Record<string, string> = { RFID: "b-rfid", Normal: "b-norm", "Normal doble": "b-dob" };
+
+function Designs() {
+  const list = useLoad<LabelTemplateRow[]>("/label-templates");
+  const [lay, setLay] = useState(""); const [size, setSize] = useState(""); const [type, setType] = useState("");
+  const rows = (list.data ?? []).filter((t) => (!lay || t.layout === lay) && (!size || t.size === size) && (!type || t.type === type));
+  const opts = (k: keyof LabelTemplateRow) => [...new Set((list.data ?? []).map((t) => String(t[k])))];
+  return (
+    <>
+      <h1>Diseños de etiqueta</h1>
+      <div className="muted">Los diseños que usa “Imprimir Etiquetas” en los TC. Los TC los bajan al sincronizar; si un TC no tiene red usa los últimos que bajó, y si nunca bajó, los de fábrica.</div>
+      <div className="panel row">
+        <label>Diseño <select value={lay} onChange={(e) => setLay(e.target.value)}><option value="">Todos</option>{opts("layout").map((o) => <option key={o}>{o}</option>)}</select></label>
+        <label>Tamaño <select value={size} onChange={(e) => setSize(e.target.value)}><option value="">Todos</option>{opts("size").map((o) => <option key={o}>{o}</option>)}</select></label>
+        <label>Tipo <select value={type} onChange={(e) => setType(e.target.value)}><option value="">Todos</option>{opts("type").map((o) => <option key={o}>{o}</option>)}</select></label>
+      </div>
+      <Err msg={list.error} />
+      <table>
+        <thead><tr><th>Diseño</th><th>Tamaño</th><th>Tipo</th><th>Versión</th><th>Cambiado por</th><th>Fecha</th><th></th></tr></thead>
+        <tbody>
+          {rows.map((t) => (
+            <tr key={t.id} className="link" onClick={() => (location.hash = `#/disenos/${t.id}`)}>
+              <td>{t.layout}</td><td>{t.size}</td><td><span className={`badge ${TYPE_BADGE[t.type]}`}>{t.type}</span></td>
+              <td>v{t.version}{t.edited && <span className="mod"> · editado</span>}</td><td>{t.by}</td><td>{t.at ? fmt(t.at) : "—"}</td><td><a>Editar</a></td>
+            </tr>
+          ))}
+        </tbody>
+      </table>
+      <div className="muted">Los diseños son ZPL de Zebra a 300 DPI con campos entre llaves, por ejemplo {"{MARCA}"} o {"{EAN}"}. Se pueden hacer en ZebraDesigner o labelary.com e importar el .zpl.</div>
+    </>
+  );
+}
+
+function DesignEditor({ id }: { id: string }) {
+  const tpl = useLoad<LabelTemplate>(`/label-templates/${id}`);
+  const [zpl, setZpl] = useState<string | null>(null);
+  const [sample, setSample] = useState(0);
+  const [note, setNote] = useState("");
+  const [msg, setMsg] = useState<string | null>(null);
+  const [err, setErr] = useState<string | null>(null);
+  const [warn, setWarn] = useState<string[]>([]);
+  const area = useRef<HTMLTextAreaElement>(null);
+  const canvas = useRef<HTMLCanvasElement>(null);
+  const t = tpl.data;
+  const text = zpl ?? t?.zpl ?? "";
+  const dirty = t != null && zpl != null && zpl !== t.zpl;
+  const isDouble = t?.type === "Normal doble";
+  const fields = isDouble ? [...FIELDS.filter((f) => f !== "DATAMATRIX"), ...FIELDS.filter((f) => f !== "DATAMATRIX").map((f) => f + "_2")]
+    : t?.type === "RFID" ? FIELDS : FIELDS.filter((f) => f !== "DATAMATRIX");
+
+  useEffect(() => {
+    if (!t || !canvas.current) return;
+    const values = { ...fieldValues(SAMPLES[sample]), ...(isDouble ? fieldValues(SAMPLES[(sample + 1) % SAMPLES.length], "_2") : {}) };
+    const filled = fillTemplate(text, values);
+    try {
+      const pv = drawZpl(canvas.current, filled.zpl);
+      setWarn([...designWarnings(text, t.type, filled.unknown), ...pv.warnings]);
+    } catch (e) { setWarn([`No se pudo dibujar: ${(e as Error).message}`]); }
+  }, [text, sample, t, isDouble]);
+
+  const insert = (f: string) => {
+    const el = area.current; if (!el) return;
+    el.focus(); el.setRangeText(`{${f}}`, el.selectionStart, el.selectionEnd, "end"); setZpl(el.value);
+  };
+  const saveVersion = async () => {
+    setErr(null);
+    try { await post(`/label-templates/${id}/versions`, { zpl: text, note }); setZpl(null); setNote(""); setMsg("Guardado. Los TC lo usarán desde su próxima sincronización."); tpl.reload(); }
+    catch (e) { setErr(String((e as Error).message)); }
+  };
+  const restore = async (v: number) => {
+    if (!ask(`¿Volver a la versión ${v}? Se guarda como una versión nueva.`)) return;
+    try { await post(`/label-templates/${id}/restore`, { v }); setZpl(null); setMsg(`Se volvió a la versión ${v}.`); tpl.reload(); }
+    catch (e) { setErr(String((e as Error).message)); }
+  };
+  const importFile = (f: File) => f.text().then((s) => { setZpl(s.replace(/^\ufeff/, "")); setMsg(`Importado ${f.name}. Revise la vista previa y guarde.`); });
+  const downloadZpl = () => {
+    if (window.self !== window.top) { setMsg("En esta vista previa no se pueden descargar archivos; en GitHub Pages o en el servidor sí."); return; }
+    const a = document.createElement("a"); a.href = URL.createObjectURL(new Blob([text], { type: "text/plain" })); a.download = `${id}.zpl`; a.click();
+  };
+
+  if (!t) return <><a href="#/disenos">← Diseños</a><Err msg={tpl.error} /></>;
+  return (
+    <>
+      <a href="#/disenos">← Diseños</a>
+      <div className="row" style={{ marginTop: 6 }}>
+        <h1 style={{ margin: 0 }}>{t.layout} · {t.size} · {t.type}</h1>
+        <span className={`badge ${TYPE_BADGE[t.type]}`}>{t.type}</span>
+        <span className="muted">v{t.version} activa · 300 DPI{dirty ? " · cambios sin guardar" : ""}</span>
+        <span style={{ flex: 1 }} />
+        <label className="button secondary">Importar .zpl<input type="file" accept=".zpl,.txt,.prn" hidden onChange={(e) => { const f = e.target.files?.[0]; if (f) importFile(f); e.target.value = ""; }} /></label>
+        <button className="secondary" onClick={downloadZpl}>Descargar .zpl</button>
+        <button className="secondary" onClick={() => setMsg(DEMO ? "En la demo no se imprime: el navegador no puede llegar a la impresora. En la web real lo manda el servidor a la IP que elija." : "Pronto.")}>Probar en impresora…</button>
+        <button className="secondary" disabled={!dirty} onClick={() => setZpl(null)}>Descartar</button>
+      </div>
+      {msg && <div className="ok">{msg}</div>}
+      <Err msg={err} />
+      <div className="ed">
+        <div>
+          <div className="muted">Campos (clic para insertarlo donde está el cursor):</div>
+          <div>{fields.map((f) => <span key={f} className="fchip" onClick={() => insert(f)}>{`{${f}}`}</span>)}</div>
+          <textarea ref={area} className="zpl" spellCheck={false} value={text} onChange={(e) => setZpl(e.target.value)} />
+          <div className="muted">
+            Los pone la app con los ajustes de cada impresora y no se editan aquí: {AUTO_FIELDS.map((f) => <code key={f}>{`{${f}} `}</code>)}
+            · Una línea cuyos campos vienen vacíos no se imprime (por ejemplo el 2º precio).
+          </div>
+          <div className="row" style={{ marginTop: 10 }}>
+            <input className="grow" placeholder="Nota del cambio (qué cambió y por qué)" value={note} onChange={(e) => setNote(e.target.value)} />
+            <button disabled={!dirty} onClick={saveVersion}>Guardar como v{t.version + 1}</button>
+          </div>
+        </div>
+        <div>
+          <div className="pv">
+            <div className="row" style={{ marginBottom: 8 }}>
+              <b>Vista previa</b><span className="muted">con datos de</span>
+              <select value={sample} onChange={(e) => setSample(Number(e.target.value))}>{SAMPLES.map((s, i) => <option key={i} value={i}>{s.name}</option>)}</select>
+            </div>
+            <canvas ref={canvas} className="label" />
+            <div className="muted">Aproximada: la letra de la Zebra es parecida, no igual. El recuadro es el borde de la etiqueta.</div>
+            {warn.length > 0 && <div className="warn">{warn.map((w, i) => <div key={i}>⚠ {w}</div>)}</div>}
+          </div>
+          <div className="panel">
+            <b>Versiones</b>
+            {t.versions.map((v) => (
+              <div key={v.v} className={`hv ${v.v === t.version ? "cur" : ""}`}>
+                <b>v{v.v}{v.v === t.version ? " (activa)" : ""}</b> · {v.by} · {v.at ? fmt(v.at) : "—"}
+                <div className="muted">{v.note}</div>
+                {v.v !== t.version && <div><a onClick={() => { setZpl(v.zpl); setMsg(`Viendo la versión ${v.v} en el editor (sin guardar).`); }}>Ver</a> · <a onClick={() => restore(v.v)}>Volver a esta</a></div>}
+              </div>
+            ))}
+          </div>
+        </div>
+      </div>
+    </>
+  );
+}
+
 export default function App() {
   const route = useRoute();
   const [page, id] = route;
-  const nav = [["", "Panel"], ["conteos", "Conteos"], ["historial", "Historial de conteos"], ["sites", "Tiendas y bodegas"], ["products", "Productos"], ["app", "📱 Descargar app"]];
+  const nav = [["", "Panel"], ["conteos", "Conteos"], ["historial", "Historial de conteos"], ["sites", "Tiendas y bodegas"], ["products", "Productos"], ["disenos", "🏷️ Diseños de etiqueta"], ["app", "📱 Descargar app"]];
   const isCounts = page === "conteos" || page === "sessions";   // old #/sessions links keep working
   return (
     <div className="layout">
@@ -392,6 +530,8 @@ export default function App() {
           : page === "historial" ? <History />
           : page === "sites" ? <Sites />
           : page === "products" ? <Products />
+          : page === "disenos" && id ? <DesignEditor id={id} />
+          : page === "disenos" ? <Designs />
           : page === "app" ? <DownloadApp />
           : <Dashboard />}
       </main>

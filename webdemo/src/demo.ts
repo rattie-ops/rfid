@@ -1,6 +1,7 @@
 // In-browser demo backend (no server). Used when the app is built with VITE_DEMO=true (GitHub Pages).
 // Implements the same /api routes as backend/app/main.py with data kept in localStorage.
 import { decodeSgtin96, encodeSgtin96, normalizeGtin } from "./sgtin";
+import { FACTORY_TEMPLATES } from "./labelTemplates";
 
 type Site = { id: number; code: string; name: string; type: string; system: string; external_id: string | null; country: string | null; brand: string | null };
 type Zone = { id: number; site_id: number; code: string; name: string };
@@ -10,7 +11,8 @@ type Sess = { id: number; site_id: number; name: string; zone_ids: number[]; sta
 type Expected = { session_id: number; zone_id: number | null; gtin: string; qty: number };
 type Read = { session_id: number; epc: string; gtin: string | null; zone_id: number | null };
 type Result = { id: number; session_id: number; zone_id: number | null; gtin: string; expected: number; counted: number; variance: number; approved: boolean };
-type DB = { seq: number; sites: Site[]; zones: Zone[]; products: Product[]; sessions: Sess[]; expected: Expected[]; reads: Read[]; results: Result[]; stock: Stock[] };
+type TplVersion = { v: number; zpl: string; by: string; at: string | null; note: string };
+type DB = { seq: number; sites: Site[]; zones: Zone[]; products: Product[]; sessions: Sess[]; expected: Expected[]; reads: Read[]; results: Result[]; stock: Stock[]; templates?: Record<string, TplVersion[]> };
 
 const KEY = "asw-rfid-demo-v2";   // v2: país/marca, categorías, historial de conteos
 const PREFIX = "7501234";
@@ -240,6 +242,7 @@ export async function demoRequest(method: string, path: string, body: unknown): 
       return { lines: totals.size, units: [...totals.values()].reduce((a, b) => a + b, 0), unmatched_items: [...new Set(unmatched)].slice(0, 100), unmatched_count: unmatched.length };
     })();
     if (p === "/reports/count-history" && method === "GET") return countHistory(q);
+    if (seg[0] === "label-templates") return labelTemplates(method, seg, body);
     if (seg[0] === "sites" && seg[2] === "zones" && method === "POST") { const b = body as Zone; const z = { id: nextId(), site_id: Number(seg[1]), code: b.code, name: b.name }; db.zones.push(z); return { id: z.id }; }
     if (p === "/products" && method === "GET") {
       const s = (q.get("q") ?? "").toLowerCase();
@@ -403,4 +406,33 @@ export function demoFile(path: string, fallbackName: string): { name: string; bl
     return { name: "historial_conteos.xlsx", blob: xlsx("Historial de conteos", head, body, [12, 16, 26, 14, 16, 16, 12, 24]) };
   }
   return { name: fallbackName, blob: new Blob([""]) };
+}
+
+// ---------------------------------------------------------------- Diseños de etiqueta (versions kept in the browser)
+function templateVersions(id: string): TplVersion[] {
+  db.templates ??= {};
+  const f = FACTORY_TEMPLATES.find((t) => t.id === id);
+  if (!f) throw err(404, "Diseño no encontrado");
+  return (db.templates[id] ??= [{ v: 1, zpl: f.zpl, by: "fábrica", at: null, note: "Diseño original (igual al app actual)" }]);
+}
+
+function labelTemplates(method: string, seg: string[], body: unknown): unknown {
+  const meta = (id: string) => { const f = FACTORY_TEMPLATES.find((t) => t.id === id)!; const vs = templateVersions(id); const cur = vs[vs.length - 1];
+    return { id, layout: f.layout, size: f.size, type: f.type, version: cur.v, edited: vs.length > 1, by: cur.by, at: cur.at }; };
+  if (seg.length === 1 && method === "GET") return FACTORY_TEMPLATES.map((t) => meta(t.id));
+  const id = seg[1]; const vs = templateVersions(id);
+  if (seg.length === 2 && method === "GET") return { ...meta(id), zpl: vs[vs.length - 1].zpl, versions: [...vs].reverse() };
+  if (seg[2] === "versions" && method === "POST") {
+    const b = body as { zpl: string; note?: string };
+    if (!b?.zpl?.trim()) throw err(400, "El diseño está vacío");
+    vs.push({ v: vs.length + 1, zpl: b.zpl, by: "web (demo)", at: now(), note: b.note?.trim() || "Sin nota" });
+    return meta(id);
+  }
+  if (seg[2] === "restore" && method === "POST") {
+    const v = Number((body as { v: number }).v); const old = vs.find((x) => x.v === v);
+    if (!old) throw err(404, "Versión no encontrada");
+    vs.push({ v: vs.length + 1, zpl: old.zpl, by: "web (demo)", at: now(), note: `Vuelta a la versión ${v}` });
+    return meta(id);
+  }
+  throw err(404, "Ruta no disponible en la demo");
 }
