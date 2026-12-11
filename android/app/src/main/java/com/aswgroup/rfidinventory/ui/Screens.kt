@@ -338,10 +338,8 @@ fun LocateScreen(vm: MainViewModel) {
                     label = { Text(if (byUid) "UID / EPC (24 caracteres)" else "EAN (escanee o escriba)") },
                     singleLine = true,
                     textStyle = androidx.compose.ui.text.TextStyle(fontFamily = if (byUid) FontFamily.Monospace else FontFamily.Default),
-                    // Cursor ready for the scanner, but the on-screen keyboard only opens when the box is tapped.
                     keyboardOptions = KeyboardOptions(
                         keyboardType = if (byUid) KeyboardType.Ascii else KeyboardType.Number, imeAction = ImeAction.Search,
-                        showKeyboardOnFocus = false,
                     ),
                     // The scanner sends Enter after the code: start searching right away.
                     keyboardActions = KeyboardActions(onSearch = { search() }, onDone = { search() }),
@@ -418,7 +416,7 @@ fun EncodeScreen(vm: MainViewModel) {
         OutlinedTextField(
             ui.gtin, { vm.setEncodeGtin(it) }, label = { Text("EAN / UPC") }, singleLine = true,
             supportingText = { Text("Si al código le faltan ceros adelante (11-13 dígitos), se agregan solos") },
-            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number, imeAction = ImeAction.Done, showKeyboardOnFocus = false),
+            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number, imeAction = ImeAction.Done),
             modifier = Modifier.fillMaxWidth().padding(vertical = 8.dp).focusRequester(focus),
         )
         Text("2. Acerque UNA etiqueta en blanco al lector y presione Grabar (o el gatillo).")
