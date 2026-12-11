@@ -105,7 +105,7 @@ fun PrintScreen(vm: MainViewModel) {
             OutlinedTextField(
                 ui.lpn, { vm.setPrintLpn(it) },
                 label = { Text("LPN (escanee o escriba)") }, singleLine = true, enabled = !busy,
-                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Ascii, imeAction = ImeAction.Search),
+                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Ascii, imeAction = ImeAction.Search, showKeyboardOnFocus = false),
                 keyboardActions = KeyboardActions(onSearch = { search() }, onDone = { search() }),
                 modifier = Modifier.weight(1f).focusRequester(focus),
             )

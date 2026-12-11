@@ -51,7 +51,11 @@ data class EncodeUi(
     val result: String? = null,
     val ok: Boolean? = null,
     val written: Int = 0,
+    val confirm: EncodeConfirm? = null,   // the tag in front already has an EPC: ask before overwriting it
 )
+
+/** Question shown before overwriting a tag that already has a valid SGTIN-96. */
+data class EncodeConfirm(val text: String, val currentEpc: String, val gtin: String, val note: String)
 
 enum class LocateMode { EAN, UID }
 
@@ -226,7 +230,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     /** Tile on the start menu. */
     fun openFromMenu(s: Screen) {
         if (s == Screen.LOCATE) _locate.update { it.copy(mode = LocateMode.EAN, target = "", targetLabel = "", proximity = 0, units = emptyList()) }
-        if (s == Screen.ENCODE) _encode.update { it.copy(result = null, ok = null) }
+        if (s == Screen.ENCODE) _encode.update { it.copy(result = null, ok = null, confirm = null) }
         if (s == Screen.PRINT) _print.update { it.copy(printOnScan = settings.printOnScan) }
         go(s)
         if (s == Screen.INVENTORY) openInventory()
@@ -456,9 +460,12 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         return synchronized(encodeBuffer) { encodeBuffer.entries.map { it.key to it.value }.sortedByDescending { it.second } }
     }
 
-    /** Reads the closest tag, allocates the next SGTIN-96 for the EAN, writes it and verifies. */
+    /**
+     * Reads the closest tag. A blank tag (or one without EAN) is written at once with the next SGTIN-96;
+     * a tag that already has a valid EPC first asks, so serials are not wasted and factory tags are not erased by mistake.
+     */
     fun writeTag() = viewModelScope.launch {
-        if (_encode.value.working) return@launch
+        if (_encode.value.working || _encode.value.confirm != null) return@launch
         val typed = _encode.value.gtin
         // Codes of 11-13 digits whose leading zeros were stripped are completed with zeros automatically.
         val gtin = Sgtin96.normalizeGtin(typed)
@@ -475,19 +482,50 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
             if (seen.size > 1 && seen[0].second - seen[1].second < 6)
                 error("Hay ${seen.size} etiquetas cerca. Deje solo la etiqueta a grabar cerca del lector o baje la potencia.")
             val current = seen[0].first
-            val newEpc = withContext(Dispatchers.IO) {
-                ctx.api()?.let { api -> runCatching { api.nextEpcs(EncodeReq(gtin)).epcs.first() }.getOrNull() }
-                    ?: Sgtin96.encode(gtin, settings.companyPrefixLength, settings.nextLocalSerials(gtin, 1).first)
+            val old = Sgtin96.decode(current)
+            if (old != null) {
+                val text = if (old.gtin14 == gtin)
+                    "Esta etiqueta ya está grabada con este EAN (serial ${old.serial}).\n\n¿Regrabar con un serial nuevo?"
+                else
+                    "Esta etiqueta es de otro artículo (EAN ${old.ean}).\n\n¿Sobrescribirla con el EAN $ean?"
+                _encode.update { it.copy(working = false, result = "${note}Etiqueta con EPC: $current", confirm = EncodeConfirm(text, current, gtin, note)) }
+                return@launch
             }
-            _encode.update { it.copy(result = "${note}Grabando…") }
-            ctx.reader.writeEpc(current, newEpc).getOrThrow()
-            val check = captureTags(800).map { it.first }
-            if (newEpc !in check) error("Se grabó pero no se pudo verificar. Vuelva a leer la etiqueta.")
-            _encode.update { it.copy(working = false, ok = true, written = it.written + 1, result = "${note}Grabada ✔  EAN $ean\n$newEpc") }
+            writeEncode(current, gtin, note)
         } catch (e: Exception) {
             capturing = false
             _encode.update { it.copy(working = false, ok = false, result = note + (e.message ?: "Error al grabar")) }
         }
+    }
+
+    /** Answer to the question of writeTag: No leaves the tag as it is; Sí writes a new serial. */
+    fun answerEncode(yes: Boolean) = viewModelScope.launch {
+        val c = _encode.value.confirm ?: return@launch
+        if (!yes) {
+            _encode.update { it.copy(confirm = null, ok = null, result = "No se grabó. La etiqueta queda como estaba.") }
+            return@launch
+        }
+        _encode.update { it.copy(confirm = null, working = true, result = "${c.note}Grabando…", ok = null) }
+        try {
+            writeEncode(c.currentEpc, c.gtin, c.note)
+        } catch (e: Exception) {
+            capturing = false
+            _encode.update { it.copy(working = false, ok = false, result = c.note + (e.message ?: "Error al grabar")) }
+        }
+    }
+
+    /** Allocates the next serial for the GTIN, writes it over [current] and checks it reading the tag again. */
+    private suspend fun writeEncode(current: String, gtin: String, note: String) {
+        val ean = Sgtin96.displayEan(gtin)
+        val newEpc = withContext(Dispatchers.IO) {
+            ctx.api()?.let { api -> runCatching { api.nextEpcs(EncodeReq(gtin)).epcs.first() }.getOrNull() }
+                ?: Sgtin96.encode(gtin, settings.companyPrefixLength, settings.nextLocalSerials(gtin, 1).first)
+        }
+        _encode.update { it.copy(result = "${note}Grabando…") }
+        ctx.reader.writeEpc(current, newEpc).getOrThrow()
+        val check = captureTags(800).map { it.first }
+        if (newEpc !in check) error("Se grabó pero no se pudo verificar. Vuelva a leer la etiqueta.")
+        _encode.update { it.copy(working = false, ok = true, written = it.written + 1, result = "${note}Grabada ✔  EAN $ean\n$newEpc") }
     }
 
     // ------------------------------------------------------------------ store (Configuración)
