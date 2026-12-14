@@ -839,8 +839,6 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
                 val setup = PrintSetup(
                     normal = settings.printerConfig(rfid = false),
                     rfid = settings.printerConfig(rfid = true),
-                    layout = settings.printLayout,
-                    normalLayout = settings.normalLabelLayout,
                     autoCalibrateRfid = settings.autoCalibrateRfid,
                 )
                 val epcs = withContext(Dispatchers.IO) { allocatePrintEpcs(list) }

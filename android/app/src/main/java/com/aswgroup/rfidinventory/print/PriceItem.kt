@@ -62,7 +62,5 @@ data class PrintHistoryEntry(
 data class PrintSetup(
     val normal: PrinterVisualConfig,
     val rfid: PrinterVisualConfig,
-    val layout: PrintLayoutOption,
-    val normalLayout: NormalLabelLayoutOption,
     val autoCalibrateRfid: Boolean,
 )

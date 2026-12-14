@@ -13,7 +13,7 @@ import java.util.Locale
  *     media is calibrated once.
  *  2. After every RFID label the printer is asked for "rfid.error.response"; only "RFID OK" counts.
  *     The first failure stops the batch and the normal labels are NOT printed (no half-labelled LPN).
- *  3. Then the articles WITH the flag go to the normal printer (simple or double layout).
+ *  3. Then the articles WITH the flag go to the normal printer.
  *
  * epcsFor(i) gives the EPCs (hex) for items[i]; exactly those EPCs are written on the tags.
  */
@@ -101,10 +101,7 @@ class LabelPrintJob(
                         break@loop
                     }
                     val (zpl, verify) = try {
-                        val z = ZplGenerator.generarZplRfid(
-                            item = item, serial = decoded.serial, companyPrefixDigits = decoded.companyPrefix.length,
-                            configRfid = setup.rfid, printLayout = setup.layout, epcHex = decoded.epc,
-                        )
+                        val z = ZplGenerator.generarZplRfid(item, setup.rfid, decoded.epc)
                         z to port.sendRfidAndVerify(ip, z)
                     } catch (e: Exception) {
                         "" to RfidPrintVerification(sent = false, error = "Error técnico: ${detail(e)}", diagnostic = "Etapa: generación/envío ZPL RFID. ${detail(e)}")
@@ -134,8 +131,6 @@ class LabelPrintJob(
             val ip = setup.normal.ip.trim()
             if (ip.isBlank()) {
                 stop("Impresión normal", "ERROR", "Falta la IP de la impresora normal: no se imprimieron $plannedNormal etiquetas.")
-            } else if (setup.normalLayout == NormalLabelLayoutOption.DOUBLE) {
-                if (!printNormalDouble(ip, normalItems.map { it.value })) allOk = false
             } else {
                 loop@ for ((_, item) in normalItems) {
                     repeat(item.qty) {
@@ -146,7 +141,7 @@ class LabelPrintJob(
                         }
                         onProgress(done, total, "Normal ${done + 1} de $total · EAN ${item.ean.orEmpty()}")
                         val (zpl, send) = try {
-                            val z = ZplGenerator.generarZplNormal(item = item, companyPrefixDigits = 7, configNormal = setup.normal, printLayout = setup.layout)
+                            val z = ZplGenerator.generarZplNormal(item, setup.normal)
                             z to port.send(ip, z)
                         } catch (e: Exception) {
                             "" to PrinterSendResult(false, "Error técnico: ${detail(e)}")
@@ -192,36 +187,6 @@ class LabelPrintJob(
             return "Se interrumpió la preparación de la impresora RFID."
         }
         return null
-    }
-
-    /** Double layout: two labels per row, sent as one ZPL per row (old generarZplNormalDobleLote). */
-    private fun printNormalDouble(ip: String, list: List<PriceItem>): Boolean {
-        val expanded = list.flatMap { item -> List(item.qty) { item } }
-        val rows = try {
-            ZplGenerator.generarZplNormalDobleLote(items = list, companyPrefixDigits = 7, configNormal = setup.normal, printLayout = setup.layout)
-        } catch (e: Exception) {
-            event("Impresión normal doble", "ERROR", "No se pudo generar el ZPL. ${detail(e)}")
-            return false
-        }
-        var ok = true
-        var label = 0
-        for (zpl in rows) {
-            if (cancelled()) {
-                stop("Impresión normal doble", "CANCELADO", "Impresión cancelada por el usuario.")
-                return false
-            }
-            onProgress(done, total, "Normal ${done + 1} de $total (doble)")
-            val send = try { port.send(ip, zpl) } catch (e: Exception) { PrinterSendResult(false, detail(e)) }
-            if (!send.sent) ok = false
-            val diag = if (send.sent) "Etapa: envío ZPL normal doble. Aceptado por TCP."
-            else "Etapa: envío ZPL normal doble. ${send.diagnostic.orEmpty()}".trim()
-            repeat(2) {
-                val item = expanded.getOrNull(label++) ?: return@repeat
-                entries += entry(item, "Normal doble", zpl, send.sent, diag)
-                done++
-            }
-        }
-        return ok
     }
 
     companion object {

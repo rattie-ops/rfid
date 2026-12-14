@@ -19,11 +19,9 @@ class PrintTest {
         fecha = "2026-07-01T00:00:00",
     )
 
-    private fun setup(rfidIp: String = "10.0.0.2", normalIp: String = "10.0.0.3", double: Boolean = false) = PrintSetup(
+    private fun setup(rfidIp: String = "10.0.0.2", normalIp: String = "10.0.0.3") = PrintSetup(
         normal = PrinterVisualConfig.normalDefault(normalIp),
         rfid = PrinterVisualConfig.rfidDefault(rfidIp),
-        layout = PrintLayoutOption.CHILE,
-        normalLayout = if (double) NormalLabelLayoutOption.DOUBLE else NormalLabelLayoutOption.SIMPLE,
         autoCalibrateRfid = true,
     )
 
@@ -58,19 +56,46 @@ class PrintTest {
     }
 
     @Test fun rfidLabelHasExampleContent() {
-        val zpl = ZplGenerator.generarZplRfid(item(false, 1), 123456789L, 7, configRfid = PrinterVisualConfig.rfidDefault("x"), epcHex = epc)
+        val zpl = ZplGenerator.generarZplRfid(item(false, 1), PrinterVisualConfig.rfidDefault("x"), epc)
         assertTrue(zpl.startsWith("^XA"))
+        assertTrue(zpl.contains("^PW650") && zpl.contains("^LL413"))
         assertTrue(zpl.contains("^RFW,E^FD48,1,5,8720117,013932,123456789^FS"))
-        assertTrue(zpl.contains("^FD383732303131373133393332^FS"))   // DataMatrix = ASCII of the first 12 EAN digits
+        assertTrue(zpl.contains("^BXN,4,200,0,0,1,_,1^FD383732303131373133393332^FS"))   // DataMatrix = ASCII of 12 EAN digits
         assertTrue(zpl.contains("^FD8720117139326^FS"))
         assertTrue(zpl.contains("^FD0726^FS"))                       // MMYY from <fecha>
-        assertTrue(zpl.contains("TOMMY HILFIGER"))
+        assertTrue(zpl.contains("^FDTOMMY HILFIGER^FS"))
+        assertTrue(zpl.contains("^FDMW0MW23485DW5 DW5^FS"))
+        assertTrue(zpl.contains("^FDTALLA: 36 32^FS"))
     }
 
     @Test fun normalLabelHasNoRfidBlock() {
-        val zpl = ZplGenerator.generarZplNormal(item(true, 1), 7, configNormal = PrinterVisualConfig.normalDefault("x"))
+        val zpl = ZplGenerator.generarZplNormal(item(true, 1), PrinterVisualConfig.normalDefault("x"))
         assertFalse(zpl.contains("^RFW"))
         assertFalse(zpl.contains("^BX"))
+        assertTrue(zpl.contains("^FD8720117139326^FS"))
+    }
+
+    @Test fun barcodeIsCenteredAndInsideTheLabel() {
+        for (dpi in PrintDpiOption.entries) {
+            val c = PrinterVisualConfig.normalDefault("x").copy(dpi = dpi)
+            val zpl = ZplGenerator.generarZplNormal(item(true, 1), c)
+            val module = Regex("\\^BY(\\d+)").find(zpl)!!.groupValues[1].toInt()
+            val x = Regex("\\^FO(\\d+),\\d+\\^BCN").find(zpl)!!.groupValues[1].toInt()
+            val width = ZplGenerator.code128Modules("8720117139326") * module
+            assertTrue("$dpi barcode fits", x > 0 && x + width < c.labelWidthDots)
+            // every field origin inside the label
+            Regex("\\^FO(\\d+),(\\d+)").findAll(zpl).forEach { m ->
+                assertTrue(m.groupValues[1].toInt() < c.labelWidthDots && m.groupValues[2].toInt() < c.labelLengthDots)
+            }
+        }
+        assertEquals(440, PrinterVisualConfig.normalDefault().copy(dpi = PrintDpiOption.DPI_203).labelWidthDots)
+    }
+
+    @Test fun secondPriceOnlyWhenSapSendsIt() {
+        val one = ZplGenerator.generarZplNormal(item(true, 1), PrinterVisualConfig.normalDefault("x"))
+        val two = ZplGenerator.generarZplNormal(item(true, 1).copy(waerk = "USD", kbetr = "59.99"), PrinterVisualConfig.normalDefault("x"))
+        assertFalse(one.contains("USD"))
+        assertTrue(two.contains("^FDUSD 59.99^FS"))
     }
 
     @Test fun parsesCpiXml() {
@@ -144,14 +169,6 @@ class PrintTest {
         val r = LabelPrintJob("L", listOf(item(false, 1), item(true, 1)), setup(rfidIp = ""), port, { listOf(epc) }).run()
         assertFalse(r.ok)
         assertTrue(port.log.isEmpty())
-    }
-
-    @Test fun doubleLayoutSendsOneZplPerTwoLabels() {
-        val port = FakePort()
-        val r = LabelPrintJob("L", listOf(item(true, 3)), setup(double = true), port, { emptyList() }).run()
-        assertTrue(r.ok)
-        assertEquals(2, port.log.size)      // 3 labels -> 2 rows
-        assertEquals(3, r.entries.size)
     }
 
     @Test fun cancelStopsTheBatch() {

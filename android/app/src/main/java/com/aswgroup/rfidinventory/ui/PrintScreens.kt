@@ -56,14 +56,8 @@ import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import com.aswgroup.rfidinventory.print.AveryRfidProgramPositionOption
-import com.aswgroup.rfidinventory.print.LabelSizeOption
-import com.aswgroup.rfidinventory.print.NormalLabelLayoutOption
-import com.aswgroup.rfidinventory.print.PRINT_OFFSET_MAX
-import com.aswgroup.rfidinventory.print.PRINT_OFFSET_MIN
 import com.aswgroup.rfidinventory.print.PriceItem
 import com.aswgroup.rfidinventory.print.PrintDpiOption
-import com.aswgroup.rfidinventory.print.PrintLayoutOption
 import com.aswgroup.rfidinventory.print.PrintSpeedOption
 import com.aswgroup.rfidinventory.print.PrinterVisualConfig
 import java.text.SimpleDateFormat
@@ -244,8 +238,6 @@ fun PrintSettingsSection(vm: MainViewModel) {
     var url by remember { mutableStateOf(s.lpnUrl) }
     var user by remember { mutableStateOf(s.lpnUser) }
     var pass by remember { mutableStateOf(s.lpnPassword) }
-    var layout by remember { mutableStateOf(s.printLayout) }
-    var normalLayout by remember { mutableStateOf(s.normalLabelLayout) }
     var autoCal by remember { mutableStateOf(s.autoCalibrateRfid) }
 
     PTitle("Imprimir Etiquetas · servicio LPN (SAP)")
@@ -254,10 +246,7 @@ fun PrintSettingsSection(vm: MainViewModel) {
     PField("Contraseña", pass, secret = true) { pass = it; s.lpnPassword = it }
     Text("La contraseña se guarda cifrada en el equipo.", fontSize = 12.sp, color = Color.Gray)
 
-    PTitle("Diseño de etiqueta")
-    PChips(PrintLayoutOption.entries, layout, { it.label }) { layout = it; s.printLayout = it }
-    Text("Etiqueta normal", fontSize = 13.sp, modifier = Modifier.padding(top = 4.dp))
-    PChips(NormalLabelLayoutOption.entries, normalLayout, { it.label }) { normalLayout = it; s.normalLabelLayout = it }
+    Text("Etiqueta 5.5 × 3.5 cm: un diseño RFID y uno normal.", fontSize = 12.sp, color = Color.Gray, modifier = Modifier.padding(top = 6.dp))
     Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth()) {
         Text("Calibrar RFID al inicio de cada LPN", Modifier.weight(1f))
         Switch(autoCal, { autoCal = it; s.autoCalibrateRfid = it })
@@ -275,34 +264,18 @@ private fun PrinterBlock(vm: MainViewModel, rfid: Boolean) {
 
     PTitle(if (rfid) "Impresora RFID (artículos sin etiqueta RFID)" else "Impresora normal (artículos con RFID de fábrica)")
     PField("IP de la impresora (puerto 9100)", c.ip, number = false, uri = true) { save(c.copy(ip = it.trim())) }
-    Text("Tamaño", fontSize = 13.sp, modifier = Modifier.padding(top = 4.dp))
-    PChips(LabelSizeOption.entries, c.labelSize, {
-        when (it) { LabelSizeOption.ACTUAL_55X35 -> "5.5×3.5"; LabelSizeOption.PEQUENA_45X25 -> "4.5×2.5"; LabelSizeOption.AVERY_AD387_U9_WEL -> "Avery AD-387" }
-    }) { save(c.copy(labelSize = it)) }
+    Text("Resolución", fontSize = 13.sp, modifier = Modifier.padding(top = 4.dp))
     PChips(PrintDpiOption.entries, c.dpi, { it.label }) { save(c.copy(dpi = it)) }
 
     PSlider("Velocidad", c.speed.ips.toFloat(), 1f..10f, 8, { PrintSpeedOption.fromIps(it.roundToInt()).label }) {
         save(c.copy(speed = PrintSpeedOption.fromIps(it.roundToInt())))
     }
     PSlider("Oscuridad", c.darkness.toFloat(), 0f..30f, 29, { "${it.roundToInt()}" }) { save(c.copy(darkness = it.roundToInt())) }
-    val offRange = PRINT_OFFSET_MIN.toFloat()..PRINT_OFFSET_MAX.toFloat()
-    PSlider("Corrimiento horizontal (X)", c.offsetX.toFloat(), offRange, 0, { "${it.roundToInt()}" }) { save(c.copy(offsetX = it.roundToInt())) }
-    PSlider("Corrimiento vertical (Y)", c.offsetY.toFloat(), offRange, 0, { "${it.roundToInt()}" }) { save(c.copy(offsetY = it.roundToInt())) }
-    PSlider("Escala", c.scale, 0.80f..1.30f, 0, { String.format(Locale.US, "%.2f", it) }) {
-        save(c.copy(scale = ((it * 100f).roundToInt() / 100f).coerceIn(0.80f, 1.30f)))
-    }
-
-    if (rfid && c.labelSize == LabelSizeOption.AVERY_AD387_U9_WEL) {
-        Text("Posición de grabado RFID (Avery)", fontSize = 13.sp, modifier = Modifier.padding(top = 4.dp))
-        val pos = AveryRfidProgramPositionOption.fromZplPosition(c.rfidProgramPosition)
-        PChips(AveryRfidProgramPositionOption.entries, pos, { it.zplPosition ?: "Auto" }) { save(c.copy(rfidProgramPosition = it.zplPosition)) }
-        Text(pos.label + " · " + pos.description, fontSize = 11.sp, color = Color.Gray)
-    }
-
     Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.padding(top = 4.dp)) {
         OutlinedButton(onClick = { vm.testPrinter(rfid) }, enabled = c.ip.isNotBlank()) { Text("Probar conexión") }
         if (rfid) OutlinedButton(onClick = { vm.calibrateRfidPrinter() }, enabled = c.ip.isNotBlank()) { Text("Calibrar RFID") }
     }
+    if (!rfid) Text("Si una impresora imprime corrida, se ajusta en la impresora (Left Position / Label Top).", fontSize = 11.sp, color = Color.Gray)
 }
 
 @Composable
