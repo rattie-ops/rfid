@@ -308,6 +308,18 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         toast(r.fold({ "Oracle WMS: conexión correcta" }, { "Oracle WMS: ${it.message ?: it.javaClass.simpleName}" }))
     }
 
+    // ------------------------------------------------------------------ barcode scanner (DataWedge Intent)
+    /** A barcode from the scanner: goes to the screen in front and searches at once. */
+    fun onBarcode(code: String) {
+        when (_screen.value) {
+            Screen.LOCATE -> searchFor(code)
+            Screen.ENCODE -> setEncodeGtin(code)
+            Screen.PRINT -> fetchLpn(code)
+            Screen.AUDIT -> fetchAudit(code)
+            else -> Unit
+        }
+    }
+
     // ------------------------------------------------------------------ navigation
     fun go(s: Screen) {
         stopReader()

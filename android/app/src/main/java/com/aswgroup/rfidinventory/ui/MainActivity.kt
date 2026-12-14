@@ -41,8 +41,11 @@ class MainActivity : ComponentActivity() {
     private val vm: MainViewModel by viewModels()
     private val perms = registerForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) { vm.reconnect() }
 
+    private var scanReceiver: android.content.BroadcastReceiver? = null
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        com.aswgroup.rfidinventory.scan.DataWedge.configure(this)   // own DataWedge profile: scans arrive as Intents
         perms.launch(arrayOf(Manifest.permission.BLUETOOTH_CONNECT, Manifest.permission.BLUETOOTH_SCAN))
         setContent {
             MaterialTheme(colorScheme = lightColorScheme(primary = Color(0xFF1F3864), secondary = Color(0xFF2E75B6))) {
@@ -51,8 +54,15 @@ class MainActivity : ComponentActivity() {
         }
     }
 
+    override fun onResume() {
+        super.onResume()
+        scanReceiver = com.aswgroup.rfidinventory.scan.DataWedge.start(this) { code -> vm.onBarcode(code) }
+    }
+
     override fun onPause() {
         super.onPause()
+        com.aswgroup.rfidinventory.scan.DataWedge.stop(this, scanReceiver)
+        scanReceiver = null
         vm.stopReader()
     }
 }

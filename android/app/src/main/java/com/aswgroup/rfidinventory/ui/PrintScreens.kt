@@ -35,7 +35,6 @@ import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
@@ -67,7 +66,6 @@ import com.aswgroup.rfidinventory.print.PrintDpiOption
 import com.aswgroup.rfidinventory.print.PrintLayoutOption
 import com.aswgroup.rfidinventory.print.PrintSpeedOption
 import com.aswgroup.rfidinventory.print.PrinterVisualConfig
-import kotlinx.coroutines.delay
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
@@ -91,7 +89,6 @@ fun PrintScreen(vm: MainViewModel) {
     val focus = remember { FocusRequester() }
     var showHistory by remember { mutableStateOf(false) }
     // Cursor in the LPN box when the screen opens and after each LPN, ready for the scanner.
-    LaunchedEffect(ui.items.isEmpty()) { delay(150); runCatching { focus.requestFocus() } }
 
     fun search() { keyboard?.hide(); focusManager.clearFocus(); vm.fetchLpn(ui.lpn) }
 

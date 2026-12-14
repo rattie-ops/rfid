@@ -314,7 +314,6 @@ fun LocateScreen(vm: MainViewModel) {
     // Cursor inside the scan box when the screen opens (and after switching EAN/UID),
     // so the TC22 scanner (DataWedge keystrokes) types straight into it.
     val focus = remember { androidx.compose.ui.focus.FocusRequester() }
-    LaunchedEffect(ui.mode) { delay(150); runCatching { focus.requestFocus() } }
 
     // Everything above the BUSCAR button scrolls as ONE list (header + units found), so on a TC21/TC22
     // the UIDs are always reachable by scrolling, even with the keyboard open. The circle shrinks once
@@ -410,7 +409,6 @@ private fun lerpColor(p: Int): Color {
 fun EncodeScreen(vm: MainViewModel) {
     val ui by vm.encode.collectAsState()
     val focus = remember { androidx.compose.ui.focus.FocusRequester() }
-    LaunchedEffect(Unit) { delay(150); runCatching { focus.requestFocus() } }   // cursor ready for the scanner
     Column(Modifier.fillMaxSize().padding(16.dp)) {
         Text("1. Escanee el código de barras del artículo (o escríbalo).")
         OutlinedTextField(

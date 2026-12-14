@@ -28,7 +28,6 @@ import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -48,7 +47,6 @@ import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.aswgroup.rfidinventory.wms.AuditLine
-import kotlinx.coroutines.delay
 
 // Colors approved in the mockup: blue while reading, green when the WMS quantity is reached, amber when more were read.
 private val ABlue = Color(0xFF2E75B6)
@@ -61,7 +59,7 @@ private val ANavy = Color(0xFF1F3864)
 private val ARed = Color(0xFFCF222E)
 
 /**
- * Auditar LPN WMS: scan the LPN barcode (lower trigger) → articles from Oracle WMS → read the box with RFID
+ * Auditar LPN WMS: scan the LPN barcode (lower trigger, searches at once) → articles from Oracle WMS → read the box with RFID
  * (upper trigger or LEER); each article fills its bar until the WMS quantity and turns green.
  */
 @Composable
@@ -73,7 +71,6 @@ fun AuditScreen(vm: MainViewModel) {
     val focus = remember { FocusRequester() }
     var showOthers by remember { mutableStateOf(false) }
     // Cursor in the LPN box when the screen opens and after "Siguiente LPN", ready for the scanner.
-    LaunchedEffect(ui.loadedLpn.isEmpty()) { delay(150); runCatching { focus.requestFocus() } }
 
     fun search() { keyboard?.hide(); vm.fetchAudit(ui.lpn) }
 
@@ -167,8 +164,9 @@ fun AuditScreen(vm: MainViewModel) {
                     }
                     else -> {
                         Button(onClick = { vm.toggleAuditRead() }, colors = ButtonDefaults.buttonColors(containerColor = ANavy),
-                            modifier = Modifier.weight(1f).height(56.dp)) { Text("LEER", fontSize = 18.sp) }
-                        OutlinedButton(onClick = { vm.auditAgain() }, modifier = Modifier.height(56.dp)) { Text("Limpiar") }
+                            modifier = Modifier.weight(1f).height(56.dp)) { Text("LEER RFID", fontSize = 18.sp) }
+                        // Limpiar: whole screen, LPN box included, ready for the next box.
+                        OutlinedButton(onClick = { vm.nextAudit() }, modifier = Modifier.height(56.dp)) { Text("Limpiar") }
                     }
                 }
             }
