@@ -481,6 +481,7 @@ fun SettingsScreen(vm: MainViewModel) {
         PowerSlider("2. Búsqueda de Artículo", s.powerLocate, "Recomendado 30 dBm; bájela para afinar cuando ya está cerca") { s.powerLocate = it }
         PowerSlider("3. Recibir Mercancía", s.powerReceive, "Recomendado 20-25 dBm para leer solo la caja frente al lector") { s.powerReceive = it }
         PowerSlider("4. Grabar Etiquetas", s.powerEncode, "Recomendado 10-15 dBm para grabar solo la etiqueta pegada al lector") { s.powerEncode = it }
+        PowerSlider("5. Auditar LPN WMS", s.powerAudit, "Recomendado 15-20 dBm: lee la caja de enfrente y no las vecinas") { s.powerAudit = it }
 
         Section("Servidor (opcional)")
         Field("URL del servidor (ej. http://192.168.1.20:8000)", server) { server = it; s.serverUrl = it }
@@ -500,6 +501,8 @@ fun SettingsScreen(vm: MainViewModel) {
         Field("Largo del prefijo de empresa GS1 (6-12)", cpLen, number = true) {
             cpLen = it; it.toIntOrNull()?.let { n -> if (n in 6..12) s.companyPrefixLength = n }
         }
+
+        WmsSettingsSection(vm)
 
         PrintSettingsSection(vm)
 
@@ -530,4 +533,19 @@ private fun Field(label: String, value: String, secret: Boolean = false, number:
         visualTransformation = if (secret) PasswordVisualTransformation() else androidx.compose.ui.text.input.VisualTransformation.None,
         keyboardOptions = KeyboardOptions(keyboardType = if (number) KeyboardType.Number else if (secret) KeyboardType.Password else KeyboardType.Uri),
     )
+}
+
+/** Configuración → Oracle WMS (Auditar LPN WMS). */
+@Composable
+private fun WmsSettingsSection(vm: MainViewModel) {
+    val s = vm.settings
+    var url by remember { mutableStateOf(s.wmsUrl) }
+    var user by remember { mutableStateOf(s.wmsUser) }
+    var pass by remember { mutableStateOf(s.wmsPassword) }
+    Section("Oracle WMS (Auditar LPN)")
+    Field("URL del WMS", url) { url = it; s.wmsUrl = it }
+    Field("Usuario WMS", user) { user = it; s.wmsUser = it }
+    Field("Contraseña WMS", pass, secret = true) { pass = it; s.wmsPassword = it }
+    OutlinedButton(onClick = { vm.testWms() }, enabled = url.isNotBlank() && user.isNotBlank() && pass.isNotEmpty()) { Text("Probar conexión") }
+    Text("La contraseña se guarda cifrada en el equipo. La URL viene puesta; solo cambia si el WMS cambia de ambiente.", fontSize = 12.sp, color = Color.Gray)
 }

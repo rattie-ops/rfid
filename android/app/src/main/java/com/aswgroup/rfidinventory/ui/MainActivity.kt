@@ -88,6 +88,7 @@ fun App(vm: MainViewModel) {
                             Screen.RECEIVE -> "Recibir Mercancía"
                             Screen.PRINT -> "Imprimir Etiquetas"
                             Screen.SETTINGS -> "Configuración"
+                            Screen.AUDIT -> "Auditar LPN WMS"
                         },
                         fontWeight = FontWeight.SemiBold, maxLines = 1,
                     )
@@ -116,6 +117,7 @@ fun App(vm: MainViewModel) {
                 Screen.SETTINGS -> SettingsScreen(vm)
                 Screen.RECEIVE -> ComingSoon("Recibir Mercancía", "Aquí se verificará con RFID la mercancía que llega (contra la entrega o el traslado esperado).")
                 Screen.PRINT -> PrintScreen(vm)
+                Screen.AUDIT -> AuditScreen(vm)
             }
         }
     }

@@ -43,6 +43,9 @@ class Settings(context: Context) {
     var powerEncode: Int                      // 4. Grabar Etiquetas (low: only the tag next to the reader)
         get() = prefs.getInt("powerEncode", 15)
         set(v) = prefs.edit().putInt("powerEncode", v.coerceIn(10, 30)).apply()
+    var powerAudit: Int                       // 5. Auditar LPN (low: only the box in front, not the neighbours)
+        get() = prefs.getInt("powerAudit", 18)
+        set(v) = prefs.edit().putInt("powerAudit", v.coerceIn(10, 30)).apply()
     var readMode: ReadMode
         // New key so devices that had the old S1 default start on S0.
         get() = runCatching { ReadMode.valueOf(str("readMode2", ReadMode.REREAD_ALL.name)) }.getOrDefault(ReadMode.REREAD_ALL)
@@ -136,7 +139,13 @@ class Settings(context: Context) {
             .apply()
     }
 
+    // ---------------------------------------------------------------- Oracle WMS Cloud (Auditar LPN WMS)
+    var wmsUrl: String get() = str("wmsUrl", DEFAULT_WMS_URL); set(v) = put("wmsUrl", v.trim())
+    var wmsUser: String get() = str("wmsUser"); set(v) = put("wmsUser", v.trim())
+    var wmsPassword: String get() = str("wmsPass"); set(v) = put("wmsPass", v)
+
     companion object {
+        const val DEFAULT_WMS_URL = "https://a10.wms.ocs.oraclecloud.com/assa"
         const val DEFAULT_LPN_URL =
             "https://asw-integration-suite-pro-1qzxr3bc.it-cpi019-rt.cfapps.us10-002.hana.ondemand.com/http/lpn"
     }

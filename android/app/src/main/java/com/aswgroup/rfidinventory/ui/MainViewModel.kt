@@ -42,7 +42,22 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
 /** COUNTS/COUNT = "Identificar RFID"; INVENTORY = "Conteo Inventario" (by category vs the store's expected stock). */
-enum class Screen { MENU, COUNTS, COUNT, INVENTORY, LOCATE, ENCODE, RECEIVE, PRINT, SETTINGS }
+enum class Screen { MENU, COUNTS, COUNT, INVENTORY, LOCATE, ENCODE, RECEIVE, PRINT, SETTINGS, AUDIT }
+
+/** Auditar LPN WMS: articles of one LPN from Oracle WMS, filled with the RFID reads. */
+data class AuditUi(
+    val lpn: String = "",
+    val loading: Boolean = false,
+    val loadedLpn: String = "",
+    val lines: List<com.aswgroup.rfidinventory.wms.AuditLine> = emptyList(),
+    val notInLpn: Map<String, Int> = emptyMap(),
+    val withoutEan: Int = 0,
+    val error: String? = null,
+) {
+    val expected: Int get() = lines.sumOf { it.qty }
+    val read: Int get() = lines.sumOf { minOf(it.read, it.qty) }
+    val complete: Boolean get() = lines.isNotEmpty() && lines.all { it.done }
+}
 enum class ExportDest(val label: String) { DOWNLOADS("Guardar en Descargas"), SMB("Carpeta de red"), SHARE("Compartir…") }
 
 data class EncodeUi(
@@ -174,6 +189,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
                         capturing -> captureForEncode(batch)
                         _screen.value == Screen.COUNT || _screen.value == Screen.INVENTORY -> ctx.repo.onTags(batch)
                         _screen.value == Screen.LOCATE && eanSearching -> onEanSearchTags(batch)
+                        _screen.value == Screen.AUDIT -> onAuditTags(batch)
                     }
                 }
             },
@@ -193,6 +209,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
             Screen.COUNT, Screen.INVENTORY -> if (pressed) startCount() else stopReader()
             Screen.LOCATE -> if (pressed) startLocate() else stopReader()
             Screen.ENCODE -> if (pressed) writeTag()
+            Screen.AUDIT -> if (pressed) startAudit() else stopReader()
             else -> Unit
         }
     }
@@ -218,6 +235,78 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         }
     }
 
+
+    // ------------------------------------------------------------------ Auditar LPN WMS
+    private val _audit = MutableStateFlow(AuditUi())
+    val audit = _audit.asStateFlow()
+    private var auditCounter = com.aswgroup.rfidinventory.wms.AuditCounter(emptyList())
+
+    private fun wms() = com.aswgroup.rfidinventory.wms.WmsClient(settings.wmsUrl, settings.wmsUser, settings.wmsPassword)
+
+    fun setAuditLpn(t: String) = _audit.update { it.copy(lpn = t.trim()) }
+
+    /** Scanner Enter / BUSCAR: brings the LPN articles (EAN, ITEM, QTY) from Oracle WMS. */
+    fun fetchAudit(raw: String = _audit.value.lpn) {
+        val lpn = raw.trim()
+        if (lpn.isEmpty() || _audit.value.loading) return
+        stopReader()
+        _audit.update { AuditUi(lpn = lpn, loading = true) }
+        viewModelScope.launch {
+            ctx.reader.resetSeenTags()   // the sled reports again tags seen in the previous LPN
+            val r = withContext(Dispatchers.IO) { runCatching { wms().lpnLines(lpn) } }
+            r.onSuccess { lines ->
+                auditCounter = com.aswgroup.rfidinventory.wms.AuditCounter(lines)
+                _audit.update {
+                    it.copy(loading = false, loadedLpn = lpn, lines = lines,
+                        error = if (lines.isEmpty()) "LPN no encontrado en el WMS: $lpn no tiene inventario. Revise el código." else null)
+                }
+            }.onFailure { e ->
+                _audit.update { it.copy(loading = false, error = e.message ?: e.javaClass.simpleName) }
+            }
+        }
+    }
+
+    fun toggleAuditRead() = if (readerBusy.value) stopReader() else startAudit()
+
+    private fun startAudit() {
+        if (_audit.value.lines.isEmpty() || _audit.value.loading) return
+        readWanted = true
+        viewModelScope.launch {
+            ctx.reader.setPower(settings.powerAudit)
+            if (readWanted) ctx.reader.startInventory()
+        }
+    }
+
+    private fun onAuditTags(batch: List<TagRead>) {
+        val changed = synchronized(auditCounter) { auditCounter.add(batch.map { it.epc }) }
+        if (!changed) return
+        _audit.update { a ->
+            synchronized(auditCounter) {
+                a.copy(lines = auditCounter.apply(a.lines), notInLpn = LinkedHashMap(auditCounter.notInLpn), withoutEan = auditCounter.withoutEan)
+            }
+        }
+    }
+
+    /** Volver a leer / Limpiar: same LPN, counts from zero. */
+    fun auditAgain() = viewModelScope.launch {
+        stopReader()
+        ctx.reader.resetSeenTags()
+        synchronized(auditCounter) { auditCounter.clear() }
+        _audit.update { a -> a.copy(lines = a.lines.map { it.copy(read = 0) }, notInLpn = emptyMap(), withoutEan = 0) }
+    }
+
+    /** Siguiente LPN: empty screen, ready for the scanner. */
+    fun nextAudit() {
+        stopReader()
+        auditCounter = com.aswgroup.rfidinventory.wms.AuditCounter(emptyList())
+        _audit.value = AuditUi()
+    }
+
+    /** Configuración → Probar conexión (Oracle WMS). */
+    fun testWms() = viewModelScope.launch {
+        val r = withContext(Dispatchers.IO) { runCatching { wms().test() } }
+        toast(r.fold({ "Oracle WMS: conexión correcta" }, { "Oracle WMS: ${it.message ?: it.javaClass.simpleName}" }))
+    }
 
     // ------------------------------------------------------------------ navigation
     fun go(s: Screen) {

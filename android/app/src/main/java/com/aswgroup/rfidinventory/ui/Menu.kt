@@ -58,7 +58,7 @@ private val ITEMS = listOf(
     MenuItem(1, "Conteo Inventario", "Por categoría vs esperado", Icons.Filled.Inventory, Color(0xFF1F3864), Color(0xFFDCE6F7), Screen.INVENTORY),
     MenuItem(2, "Identificar RFID", "Artículos con RFID de fábrica", Icons.Filled.AssignmentTurnedIn, Color(0xFF8A3B12), Color(0xFFF8E1D5), Screen.COUNTS),
     MenuItem(3, "Búsqueda de Artículo", "Por EAN o UID", Icons.Filled.Search, Color(0xFF0B7A75), Color(0xFFD5F2EF), Screen.LOCATE),
-    MenuItem(4, "Recibir Mercancía", "Verificar llegadas", Icons.Filled.LocalShipping, Color(0xFFB35C00), Color(0xFFFBE7D0), Screen.RECEIVE),
+    MenuItem(4, "Auditar LPN WMS", "Caja vs Oracle WMS", Icons.Filled.LocalShipping, Color(0xFFB35C00), Color(0xFFFBE7D0), Screen.AUDIT),
     MenuItem(5, "Grabar Etiquetas RFID", "Codificar EPC", Icons.Filled.LocalOffer, Color(0xFF6B3FA0), Color(0xFFE9DDF7), Screen.ENCODE),
     MenuItem(6, "Imprimir Etiquetas", "Por LPN · precio y RFID", Icons.Filled.Print, Color(0xFF2E6B2E), Color(0xFFDDF0DD), Screen.PRINT),
     MenuItem(7, "Configuración", "Tienda, lector, servidor", Icons.Filled.Settings, Color(0xFF4A4F5A), Color(0xFFE6E8EC), Screen.SETTINGS),
