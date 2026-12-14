@@ -1,12 +1,15 @@
 package com.aswgroup.rfidinventory.reader
 
 import android.content.Context
+import android.content.Intent
 import android.util.Log
 import com.zebra.rfid.api3.BEEPER_VOLUME
 import com.zebra.rfid.api3.DYNAMIC_POWER_OPTIMIZATION
 import com.zebra.rfid.api3.ENUM_TRANSPORT
+import com.zebra.rfid.api3.ENUM_NEW_KEYLAYOUT_TYPE
 import com.zebra.rfid.api3.ENUM_TRIGGER_MODE
 import com.zebra.rfid.api3.HANDHELD_TRIGGER_EVENT_TYPE
+import com.zebra.rfid.api3.HANDHELD_TRIGGER_TYPE
 import com.zebra.rfid.api3.INVENTORY_STATE
 import com.zebra.rfid.api3.MEMORY_BANK
 import com.zebra.rfid.api3.OperationFailureException
@@ -84,6 +87,9 @@ class ZebraRfidReader(private val context: Context) : RfidReader {
             val d = e?.StatusEventData ?: return
             when (d.statusEventType) {
                 STATUS_EVENT_TYPE.HANDHELD_TRIGGER_EVENT -> {
+                    // The lower trigger scans barcodes (TC22 scanner): only the RFID trigger starts/stops RFID here.
+                    val type = runCatching { d.HandheldTriggerEventData.handheldTriggerType }.getOrNull()
+                    if (type == HANDHELD_TRIGGER_TYPE.HANDHELD_TRIGGER_SCAN) return
                     val ev = d.HandheldTriggerEventData.handheldEvent
                     if (ev == HANDHELD_TRIGGER_EVENT_TYPE.HANDHELD_TRIGGER_PRESSED) trigger.tryEmit(true)
                     else if (ev == HANDHELD_TRIGGER_EVENT_TYPE.HANDHELD_TRIGGER_RELEASED) trigger.tryEmit(false)
@@ -122,6 +128,7 @@ class ZebraRfidReader(private val context: Context) : RfidReader {
                 configure(r)
                 reader = r
                 _status.value = ReaderStatus.Connected(found.name)
+                reenableBarcodeScanner()
                 Log.i(TAG, "Connected to ${found.name}")
             } catch (e: OperationFailureException) {
                 Log.e(TAG, "connect", e)
@@ -131,6 +138,19 @@ class ZebraRfidReader(private val context: Context) : RfidReader {
                 _status.value = ReaderStatus.Error("Error: ${e.message}")
             }
         }
+    }
+
+    /**
+     * While the RFID SDK takes over the sled, DataWedge sometimes leaves the barcode scanner disabled until the
+     * app is left and opened again. Once the RFD40 is connected, ask DataWedge to enable it again.
+     */
+    private fun reenableBarcodeScanner() {
+        runCatching {
+            context.sendBroadcast(
+                Intent("com.symbol.datawedge.api.ACTION")
+                    .putExtra("com.symbol.datawedge.api.SCANNER_INPUT_PLUGIN", "ENABLE_PLUGIN")
+            )
+        }.onFailure { Log.w(TAG, "DataWedge ENABLE_PLUGIN", it) }
     }
 
     private fun findDevice(): ReaderDevice? {
@@ -162,6 +182,11 @@ class ZebraRfidReader(private val context: Context) : RfidReader {
         r.Events.setBatteryEvent(true)
         // Trigger is used for RFID (not the barcode imager); the app decides what the trigger does.
         r.Config.setTriggerMode(ENUM_TRIGGER_MODE.RFID_MODE, true)
+        // RFID_MODE alone sends BOTH triggers of the RFD40 to RFID, also in other apps (it is saved in the sled),
+        // so the barcode scanner never worked from the trigger. Upper trigger = RFID, lower trigger = TC22 barcode
+        // scanner (DataWedge), in every app.
+        runCatching { r.Config.setKeylayoutType(ENUM_NEW_KEYLAYOUT_TYPE.RFID, ENUM_NEW_KEYLAYOUT_TYPE.TERMINAL_SCAN) }
+            .onFailure { Log.w(TAG, "setKeylayoutType (sled firmware without trigger mapping?)", it) }
         val ti = TriggerInfo()
         ti.StartTrigger.setTriggerType(START_TRIGGER_TYPE.START_TRIGGER_TYPE_IMMEDIATE)
         ti.StopTrigger.setTriggerType(STOP_TRIGGER_TYPE.STOP_TRIGGER_TYPE_IMMEDIATE)
