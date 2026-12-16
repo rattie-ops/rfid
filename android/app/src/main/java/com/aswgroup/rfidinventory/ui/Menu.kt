@@ -89,6 +89,7 @@ fun MenuScreen(vm: MainViewModel) {
                 val (txt, c) = when (val s = status) {
                     is ReaderStatus.Connected -> ("● ${s.name}" + (s.battery?.let { " · batería $it%" } ?: "")) to Color(0xFF9BE7A8)
                     ReaderStatus.Connecting -> "● Conectando lector…" to Color(0xFFFFD27A)
+                    ReaderStatus.Reconnecting -> "● Reconectando lector…" to Color(0xFFFFD27A)
                     ReaderStatus.Disconnected -> "● Lector desconectado" to Color(0xFFC9D6EE)
                     is ReaderStatus.Error -> "● Error de lector · toque para reintentar" to Color(0xFFFF9C9C)
                 }

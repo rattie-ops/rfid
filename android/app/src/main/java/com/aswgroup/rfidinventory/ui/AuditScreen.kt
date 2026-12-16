@@ -70,7 +70,7 @@ fun AuditScreen(vm: MainViewModel) {
     val focusManager = LocalFocusManager.current
     val focus = remember { FocusRequester() }
     var showOthers by remember { mutableStateOf(false) }
-    // Cursor in the LPN box when the screen opens and after "Siguiente LPN", ready for the scanner.
+    // Limpiar (next to BUSCAR) empties the whole screen, LPN box included, ready for the next box.
 
     fun search() { keyboard?.hide(); vm.fetchAudit(ui.lpn) }
 
@@ -78,14 +78,19 @@ fun AuditScreen(vm: MainViewModel) {
         Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(top = 6.dp)) {
             OutlinedTextField(
                 ui.lpn, { vm.setAuditLpn(it) },
-                label = { Text("LPN (escanee el código de la caja)") }, singleLine = true, enabled = !ui.loading,
+                label = { Text("LPN (escanee la caja)", maxLines = 1) }, singleLine = true, enabled = !ui.loading,
                 textStyle = androidx.compose.ui.text.TextStyle(fontFamily = FontFamily.Monospace, fontWeight = FontWeight.Bold),
                 keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Ascii, imeAction = ImeAction.Search),
                 keyboardActions = KeyboardActions(onSearch = { search() }, onDone = { search() }),
                 modifier = Modifier.weight(1f).focusRequester(focus),
             )
-            Button(onClick = { search() }, enabled = !ui.loading && ui.lpn.isNotBlank(),
-                modifier = Modifier.padding(start = 8.dp).height(56.dp)) { Text("BUSCAR") }
+            val compact = androidx.compose.foundation.layout.PaddingValues(horizontal = 12.dp)
+            Button(onClick = { search() }, enabled = !ui.loading && ui.lpn.isNotBlank(), contentPadding = compact,
+                modifier = Modifier.padding(start = 6.dp).height(56.dp)) { Text("BUSCAR") }
+            // Limpiar: whole screen, LPN box included, ready for the next box.
+            OutlinedButton(onClick = { vm.nextAudit(); focusManager.clearFocus() }, contentPadding = compact,
+                enabled = !ui.loading && (ui.lpn.isNotBlank() || ui.lines.isNotEmpty() || ui.error != null),
+                modifier = Modifier.padding(start = 6.dp).height(56.dp)) { Text("Limpiar") }
         }
 
         if (ui.loading) Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(top = 12.dp)) {
@@ -157,17 +162,9 @@ fun AuditScreen(vm: MainViewModel) {
                 when {
                     busy -> Button(onClick = { vm.stopReader() }, colors = ButtonDefaults.buttonColors(containerColor = ARed),
                         modifier = Modifier.weight(1f).height(56.dp)) { Text("DETENER", fontSize = 18.sp) }
-                    ui.complete -> {
-                        OutlinedButton(onClick = { vm.auditAgain() }, modifier = Modifier.weight(1f).height(56.dp)) { Text("Volver a leer") }
-                        Button(onClick = { vm.nextAudit(); focusManager.clearFocus() }, colors = ButtonDefaults.buttonColors(containerColor = AGreen),
-                            modifier = Modifier.weight(1f).height(56.dp)) { Text("SIGUIENTE LPN", fontSize = 16.sp) }
-                    }
-                    else -> {
-                        Button(onClick = { vm.toggleAuditRead() }, colors = ButtonDefaults.buttonColors(containerColor = ANavy),
-                            modifier = Modifier.weight(1f).height(56.dp)) { Text("LEER RFID", fontSize = 18.sp) }
-                        // Limpiar: whole screen, LPN box included, ready for the next box.
-                        OutlinedButton(onClick = { vm.nextAudit() }, modifier = Modifier.height(56.dp)) { Text("Limpiar") }
-                    }
+                    ui.complete -> OutlinedButton(onClick = { vm.auditAgain() }, modifier = Modifier.weight(1f).height(56.dp)) { Text("Volver a leer") }
+                    else -> Button(onClick = { vm.toggleAuditRead() }, colors = ButtonDefaults.buttonColors(containerColor = ANavy),
+                        modifier = Modifier.weight(1f).height(56.dp)) { Text("LEER RFID", fontSize = 18.sp) }
                 }
             }
         }

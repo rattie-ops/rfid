@@ -29,6 +29,7 @@ import com.zebra.rfid.api3.TriggerInfo
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.async
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -37,6 +38,8 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeoutOrNull
+import java.util.concurrent.atomic.AtomicBoolean
 
 private const val TAG = "ZebraRfidReader"
 
@@ -44,7 +47,9 @@ private const val TAG = "ZebraRfidReader"
  * Zebra RFD40 (and RFD90) sled on a TC22, via Zebra RFID SDK for Android 2.0.5.297 (com.zebra.rfid.api3).
  *
  * - Tries every transport (eConnex/USB service, serial service, Bluetooth, all) and prefers an "RFD4" device.
- * - Reconnects automatically after a disconnection (sled removed, battery swap).
+ * - Reconnects automatically after a disconnection (sled removed, battery swap), retrying several times.
+ * - When the TC screen goes off the sled can drop the link WITHOUT a disconnection event: the app would show
+ *   "Conectado" but nothing reads. [ensureAlive] (on resume) and a failed start both test the sled and reconnect.
  * - All SDK calls that block run on Dispatchers.IO.
  */
 class ZebraRfidReader(private val context: Context) : RfidReader {
@@ -67,6 +72,11 @@ class ZebraRfidReader(private val context: Context) : RfidReader {
     private var powerDbm = 30
     @Volatile private var appliedPower = -1
     private var mode = ReadMode.REREAD_ALL
+    @Volatile private var repeatReads = false            // EAN search: every read reported (UTR off)
+    private val recovering = AtomicBoolean(false)
+    // What the app asked to run, so a failed start can be retried once after reconnecting (only if still wanted).
+    @Volatile private var wantInventory = false
+    @Volatile private var wantLocate: Pair<String, String?>? = null
 
     private val listener = object : RfidEventsListener {
         override fun eventReadNotify(e: RfidReadEvents?) {
@@ -99,7 +109,7 @@ class ZebraRfidReader(private val context: Context) : RfidReader {
                     reader = null
                     _busy.value = false
                     _status.value = ReaderStatus.Disconnected
-                    if (wantConnected) scope.launch { delay(3000); connect() }
+                    if (wantConnected) scope.launch { delay(3000); reconnect() }
                 }
                 STATUS_EVENT_TYPE.BATTERY_EVENT -> {
                     val cur = _status.value
@@ -197,6 +207,7 @@ class ZebraRfidReader(private val context: Context) : RfidReader {
         // Unique Tag Report ON: within a count the sled reports each EPC only once (no repeated reads).
         // Its memory survives between inventories, so it is reset at the start of every count (resetSeenTags).
         resetUniqueTagReport(r)
+        if (repeatReads) runCatching { r.Config.setUniqueTagReport(false) }   // EAN search was running
         // Dynamic power optimization lowers power when few new tags are seen; off = more complete counts.
         runCatching { r.Config.setDPOState(DYNAMIC_POWER_OPTIMIZATION.DISABLE) }.onFailure { Log.w(TAG, "setDPOState", it) }
         // Start every inventory with an empty tag buffer in the SDK.
@@ -261,6 +272,8 @@ class ZebraRfidReader(private val context: Context) : RfidReader {
     override suspend fun disconnect() = withContext(Dispatchers.IO) {
         lock.withLock {
             wantConnected = false
+            wantInventory = false
+            wantLocate = null
             releaseQuietly()
             _status.value = ReaderStatus.Disconnected
         }
@@ -276,13 +289,109 @@ class ZebraRfidReader(private val context: Context) : RfidReader {
         appliedPower = -1
     }
 
+    // ------------------------------------------------------------------ keep the sled alive
+
+    /** True if the sled answers a real command within a few seconds (a dead link can block forever). */
+    private suspend fun answers(r: RFIDReader): Boolean {
+        if (runCatching { r.isConnected }.getOrDefault(false) != true) return false
+        val probe = scope.async { runCatching { r.Config.Antennas.getAntennaRfConfig(1); true }.getOrDefault(false) }
+        return withTimeoutOrNull(4000) { probe.await() } ?: false
+    }
+
+    /** Turns the trigger/read events and the trigger mapping on again (the sled can forget them while asleep). */
+    private fun rearm(r: RFIDReader) {
+        runCatching { r.Events.removeEventsListener(listener) }
+        runCatching {
+            r.Events.addEventsListener(listener)
+            r.Events.setHandheldEvent(true)
+            r.Events.setTagReadEvent(true)
+            r.Events.setReaderDisconnectEvent(true)
+            r.Events.setBatteryEvent(true)
+        }.onFailure { Log.w(TAG, "rearm events", it) }
+        runCatching { r.Config.setTriggerMode(ENUM_TRIGGER_MODE.RFID_MODE, true) }
+        runCatching { r.Config.setKeylayoutType(ENUM_NEW_KEYLAYOUT_TYPE.RFID, ENUM_NEW_KEYLAYOUT_TYPE.TERMINAL_SCAN) }
+    }
+
+    /** Drops the dead link without waiting forever on it. */
+    private suspend fun dropLink() {
+        val old = reader
+        val oldReaders = readers
+        reader = null
+        readers = null
+        _busy.value = false
+        appliedPower = -1
+        val job = scope.async {
+            runCatching { old?.Events?.removeEventsListener(listener) }
+            runCatching { old?.disconnect() }
+            runCatching { oldReaders?.Dispose() }
+        }
+        withTimeoutOrNull(3000) { job.await() }
+    }
+
+    /** Connects again, up to [attempts] times, 3 s apart. Shows "Reconectando…" meanwhile. */
+    private suspend fun reconnect(attempts: Int = 5): Boolean {
+        if (_status.value == ReaderStatus.Connecting) return false      // first connection still in progress
+        if (!recovering.compareAndSet(false, true)) return false   // another recovery is already running
+        try {
+            for (i in 1..attempts) {
+                if (!wantConnected) return false
+                _status.value = ReaderStatus.Reconnecting
+                dropLink()
+                connect()
+                if (_status.value is ReaderStatus.Connected) { Log.i(TAG, "Reconnected (attempt $i)"); return true }
+                if (i < attempts) { _status.value = ReaderStatus.Reconnecting; delay(3000) }
+            }
+            if (_status.value !is ReaderStatus.Error) _status.value = ReaderStatus.Error("El lector no responde.\n• Verifique que el RFD40 esté encendido y acoplado\n• Presione Reintentar")
+            return false
+        } finally {
+            recovering.set(false)
+        }
+    }
+
+    override suspend fun ensureAlive(): Unit = withContext(Dispatchers.IO) {
+        if (!wantConnected || recovering.get()) return@withContext
+        val r = reader
+        if (r == null) { reconnect(); return@withContext }
+        if (_busy.value) return@withContext
+        if (answers(r)) {
+            lock.withLock { rearm(r) }
+            reenableBarcodeScanner()
+        } else {
+            Log.w(TAG, "Sled does not answer (screen was off?): reconnecting")
+            reconnect()
+        }
+    }
+
+    /** A start failed or there is no link: reconnect, then run it once more if the app still wants it. */
+    private fun recoverAndRetry() {
+        if (!wantConnected) return
+        scope.launch {
+            if (!reconnect()) return@launch
+            val r = reader ?: return@launch
+            if (_busy.value) return@launch
+            wantLocate?.let { (epc, mask) ->
+                locating = true
+                runCatching { r.Actions.TagLocationing.Perform(epc, mask, null) }
+                    .onSuccess { _busy.value = true }.onFailure { locating = false; Log.e(TAG, "locate retry", it) }
+                return@launch
+            }
+            if (wantInventory) {
+                locating = false
+                runCatching { r.Actions.Inventory.perform() }
+                    .onSuccess { _busy.value = true }.onFailure { Log.e(TAG, "inventory retry", it) }
+            }
+        }
+    }
+
     override fun startInventory() {
-        val r = reader ?: return
+        wantInventory = true
+        wantLocate = null
+        val r = reader ?: return recoverAndRetry()
         if (_busy.value) return
         locating = false
         runCatching { r.Actions.Inventory.perform() }
             .onSuccess { _busy.value = true }
-            .onFailure { Log.e(TAG, "inventory.perform", it) }
+            .onFailure { Log.e(TAG, "inventory.perform", it); recoverAndRetry() }
     }
 
     /** Clears the sled's list of already-reported tags: turn Unique Tag Report off and on again + purge. */
@@ -303,6 +412,7 @@ class ZebraRfidReader(private val context: Context) : RfidReader {
     }
 
     override suspend fun setRepeatReads(on: Boolean): Unit = withContext(Dispatchers.IO) {
+        repeatReads = on
         val r = reader ?: return@withContext
         lock.withLock {
             if (on) runCatching { r.Config.setUniqueTagReport(false) }.onFailure { Log.w(TAG, "UTR off", it) }
@@ -312,21 +422,25 @@ class ZebraRfidReader(private val context: Context) : RfidReader {
     }
 
     override fun stopInventory() {
+        wantInventory = false
         val r = reader ?: return
         runCatching { r.Actions.Inventory.stop() }
         _busy.value = false
     }
 
     override fun startLocate(epc: String, mask: String?) {
-        val r = reader ?: return
+        wantLocate = epc to mask
+        wantInventory = false
+        val r = reader ?: return recoverAndRetry()
         if (_busy.value) return
         locating = true
         runCatching { r.Actions.TagLocationing.Perform(epc, mask, null) }
             .onSuccess { _busy.value = true }
-            .onFailure { locating = false; Log.e(TAG, "locate", it) }
+            .onFailure { locating = false; Log.e(TAG, "locate", it); recoverAndRetry() }
     }
 
     override fun stopLocate() {
+        wantLocate = null
         val r = reader ?: return
         runCatching { r.Actions.TagLocationing.Stop() }
         locating = false

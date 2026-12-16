@@ -201,6 +201,9 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         }
     }
 
+    /** Screen on / back to the app: the RFD40 may have dropped the link while the TC slept. */
+    fun onAppResumed() = viewModelScope.launch { ctx.reader.ensureAlive() }
+
     fun reconnect() = viewModelScope.launch { ctx.reader.connect(); ctx.reader.applySettings(settings.powerCount, settings.readMode) }
 
     private fun onTrigger(pressed: Boolean) {

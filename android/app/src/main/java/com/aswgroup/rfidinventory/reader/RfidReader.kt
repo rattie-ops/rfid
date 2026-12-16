@@ -8,6 +8,8 @@ data class TagRead(val epc: String, val rssi: Int?)
 sealed class ReaderStatus {
     data object Disconnected : ReaderStatus()
     data object Connecting : ReaderStatus()
+    /** The sled stopped answering (e.g. the TC screen went off) and the app is connecting it again. */
+    data object Reconnecting : ReaderStatus()
     data class Connected(val name: String, val battery: Int? = null) : ReaderStatus()
     data class Error(val message: String) : ReaderStatus()
 }
@@ -36,6 +38,12 @@ interface RfidReader {
 
     suspend fun connect()
     suspend fun disconnect()
+
+    /**
+     * Called when the app comes back to the screen (screen on, back from another app): checks that the sled
+     * really answers. If not, reconnects; if yes, re-arms the trigger events (the sled can lose them asleep).
+     */
+    suspend fun ensureAlive() {}
     fun applySettings(powerDbm: Int, mode: ReadMode)
 
     /** Sets transmit power (dBm) before an operation; returns when applied. */

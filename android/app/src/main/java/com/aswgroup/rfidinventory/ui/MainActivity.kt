@@ -57,6 +57,7 @@ class MainActivity : ComponentActivity() {
     override fun onResume() {
         super.onResume()
         scanReceiver = com.aswgroup.rfidinventory.scan.DataWedge.start(this) { code -> vm.onBarcode(code) }
+        vm.onAppResumed()   // screen on / back to the app: make sure the RFD40 still answers
     }
 
     override fun onPause() {
@@ -138,6 +139,7 @@ fun ReaderChip(s: ReaderStatus) {
     val (txt, color) = when (s) {
         is ReaderStatus.Connected -> ("● ${s.name}" + (s.battery?.let { "  ·  batería $it%" } ?: "")) to Color(0xFF1A7F37)
         ReaderStatus.Connecting -> "● Conectando lector…" to Color(0xFFB08800)
+        ReaderStatus.Reconnecting -> "● Reconectando lector…" to Color(0xFFB08800)
         ReaderStatus.Disconnected -> "● Lector desconectado" to Color.Gray
         is ReaderStatus.Error -> "● Error de lector" to Color(0xFFCF222E)
     }
