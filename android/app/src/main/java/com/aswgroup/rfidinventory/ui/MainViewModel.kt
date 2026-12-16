@@ -12,7 +12,7 @@ import com.aswgroup.rfidinventory.data.SessionDto
 import com.aswgroup.rfidinventory.data.SessionSummary
 import com.aswgroup.rfidinventory.data.ZoneDto
 import com.aswgroup.rfidinventory.export.Downloads
-import com.aswgroup.rfidinventory.export.ExportFormat
+import com.aswgroup.rfidinventory.export.ExportDest
 import com.aswgroup.rfidinventory.export.ExportKind
 import com.aswgroup.rfidinventory.export.Exports
 import com.aswgroup.rfidinventory.export.SmbUploader
@@ -58,7 +58,6 @@ data class AuditUi(
     val read: Int get() = lines.sumOf { minOf(it.read, it.qty) }
     val complete: Boolean get() = lines.isNotEmpty() && lines.all { it.done }
 }
-enum class ExportDest(val label: String) { DOWNLOADS("Guardar en Descargas"), SMB("Carpeta de red"), SHARE("Compartir…") }
 
 data class EncodeUi(
     val gtin: String = "",
@@ -357,7 +356,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     fun newLocalSession(name: String) = viewModelScope.launch {
-        val id = dao.insertSession(LocalSession(name = name.ifBlank { "Identificación " + java.text.SimpleDateFormat("dd/MM HH:mm").format(java.util.Date()) }))
+        val id = dao.insertSession(LocalSession(name = name.trim().ifBlank { Exports.autoSessionName() }))
         openSession(id)
     }
 
@@ -395,22 +394,28 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     fun clearCount() = viewModelScope.launch { stopReader(); ctx.reader.resetSeenTags(); ctx.repo.clear(); toast("Conteo limpiado") }
 
     // ------------------------------------------------------------------ export
-    fun export(kind: ExportKind, format: ExportFormat, dest: ExportDest, includeNoEan: Boolean) = viewModelScope.launch {
+    /** Exportar: CSV with the content and destination chosen in Configuración, no questions asked. */
+    fun export() = viewModelScope.launch {
         val s = _active.value ?: return@launch
+        val kind = settings.exportKind
+        val dest = settings.exportDest
+        val noEan = settings.exportIncludeNoEan
+        if (dest == ExportDest.SMB && !settings.smbEnabled) {
+            toast("Carpeta de red no configurada. Complete los datos en Configuración → Carpeta de red.")
+            return@launch
+        }
         try {
             val table = withContext(Dispatchers.IO) {
                 when (kind) {
-                    ExportKind.EAN_QTY -> Exports.eanQty(dao.qtyByGtin(s.id), includeNoEan)
-                    ExportKind.ZONE_EAN_QTY -> Exports.zoneEanQty(dao.qtyByZoneGtin(s.id), includeNoEan)
-                    ExportKind.EPC_DETAIL -> Exports.epcDetail(dao.tags(s.id))
+                    ExportKind.EAN -> Exports.eanQty(dao.qtyByGtin(s.id), noEan)
+                    ExportKind.EAN_DETAIL -> Exports.eanDetail(dao.tags(s.id), noEan)
                 }
             }
-            val bytes = withContext(Dispatchers.Default) { Exports.bytes(table, format) }
-            val name = Exports.fileName(s.name, kind, format)
+            val bytes = withContext(Dispatchers.Default) { Exports.csv(table) }
+            val name = Exports.fileName(s.name, kind)
             when (dest) {
-                ExportDest.DOWNLOADS -> { withContext(Dispatchers.IO) { Downloads.save(ctx, name, format.mime, bytes) }; toast("Guardado en Descargas/InventarioRFID/$name") }
-                ExportDest.SMB -> { withContext(Dispatchers.IO) { SmbUploader.upload(settings, name, bytes) }; toast("Enviado a \\\\${settings.smbHost}\\${settings.smbShare}\\$name") }
-                ExportDest.SHARE -> Downloads.share(ctx, name, format.mime, bytes)
+                ExportDest.DOWNLOADS -> { withContext(Dispatchers.IO) { Downloads.save(ctx, name, "text/csv", bytes) }; toast("✓ Guardado en Descargas/InventarioRFID/$name") }
+                ExportDest.SMB -> { withContext(Dispatchers.IO) { SmbUploader.upload(settings, name, bytes) }; toast("✓ Enviado a \\\\${settings.smbHost}\\${settings.smbShare}\\$name") }
             }
         } catch (e: Exception) {
             toast("Error al exportar: ${e.message}")

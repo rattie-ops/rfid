@@ -60,7 +60,7 @@ import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import com.aswgroup.rfidinventory.export.ExportFormat
+import com.aswgroup.rfidinventory.export.ExportDest
 import com.aswgroup.rfidinventory.export.ExportKind
 import com.aswgroup.rfidinventory.reader.ReadMode
 import com.aswgroup.rfidinventory.reader.ReaderStatus
@@ -103,6 +103,7 @@ fun HomeScreen(vm: MainViewModel) {
                 Spacer(Modifier.width(8.dp))
                 Button(onClick = { vm.newLocalSession(newName); newName = "" }) { Text("Iniciar") }
             }
+            Text("Si lo deja vacío se llama rfid_ean_ + fecha y hora (ej. rfid_ean_20261216_143005)", fontSize = 12.sp, color = Color.Gray)
         }
         if (vm.settings.serverEnabled) {
             item {
@@ -163,7 +164,6 @@ fun CountScreen(vm: MainViewModel) {
     val progress by vm.serverProgress.collectAsState()
     val syncError by vm.syncError.collectAsState()
     val showUid by vm.showUid.collectAsState()
-    var showExport by remember { mutableStateOf(false) }
     var confirmClear by remember { mutableStateOf(false) }
     val expected = progress?.expected_units ?: active?.expectedUnits ?: 0
 
@@ -199,7 +199,7 @@ fun CountScreen(vm: MainViewModel) {
         Spacer(Modifier.height(8.dp))
         val pad = androidx.compose.foundation.layout.PaddingValues(horizontal = 10.dp)
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
-            OutlinedButton(onClick = { showExport = true }, contentPadding = pad, modifier = Modifier.weight(1f)) { Text("Exportar", maxLines = 1) }
+            OutlinedButton(onClick = { vm.export() }, contentPadding = pad, modifier = Modifier.weight(1f)) { Text("Exportar", maxLines = 1) }
             OutlinedButton(onClick = { confirmClear = true }, contentPadding = pad, modifier = Modifier.weight(1f)) { Text("Limpiar", maxLines = 1) }
             // EAN <-> UID switch
             Text("EAN", fontWeight = FontWeight.Medium, color = if (showUid) Color.Gray else MaterialThemePrimary(),
@@ -208,6 +208,8 @@ fun CountScreen(vm: MainViewModel) {
             Text("UID", fontWeight = FontWeight.Medium, color = if (showUid) MaterialThemePrimary() else Color.Gray,
                 modifier = Modifier.clickable { vm.setShowUid(true) })
         }
+        val ex = vm.settings
+        Text("Exporta directo con lo elegido en Configuración: ${ex.exportKind.label} · CSV · ${ex.exportDest.label}", fontSize = 11.sp, color = Color.Gray)
         HorizontalDivider(Modifier.padding(vertical = 8.dp))
         if (!showUid) {
             Row { Text("EAN", fontWeight = FontWeight.SemiBold, modifier = Modifier.weight(1f)); Text("Cant.", fontWeight = FontWeight.SemiBold) }
@@ -238,7 +240,6 @@ fun CountScreen(vm: MainViewModel) {
             }
         }
     }
-    if (showExport) ExportDialog(vm) { showExport = false }
     if (confirmClear) AlertDialog(
         onDismissRequest = { confirmClear = false },
         title = { Text("¿Limpiar el conteo?") },
@@ -257,37 +258,6 @@ private fun Stat(label: String, value: Int, big: Boolean = false) {
         Text("$value", fontSize = if (big) 40.sp else 22.sp, fontWeight = FontWeight.Bold)
         Text(label, fontSize = 12.sp, color = Color.Gray)
     }
-}
-
-@Composable
-fun ExportDialog(vm: MainViewModel, onClose: () -> Unit) {
-    var kind by remember { mutableStateOf(ExportKind.EAN_QTY) }
-    var format by remember { mutableStateOf(ExportFormat.XLSX) }
-    var includeNoEan by remember { mutableStateOf(false) }
-    AlertDialog(
-        onDismissRequest = onClose,
-        title = { Text("Exportar conteo") },
-        text = {
-            Column(Modifier.verticalScroll(rememberScrollState())) {
-                Text("Contenido", fontWeight = FontWeight.SemiBold)
-                ExportKind.entries.forEach { k -> Choice(k.label, kind == k) { kind = k } }
-                Text("Formato", fontWeight = FontWeight.SemiBold, modifier = Modifier.padding(top = 8.dp))
-                Row { Choice("Excel (.xlsx)", format == ExportFormat.XLSX) { format = ExportFormat.XLSX }; Choice("CSV", format == ExportFormat.CSV) { format = ExportFormat.CSV } }
-                if (kind != ExportKind.EPC_DETAIL) Row(verticalAlignment = Alignment.CenterVertically) {
-                    Checkbox(includeNoEan, { includeNoEan = it }); Text("Incluir etiquetas sin EAN")
-                }
-                Text("Destino", fontWeight = FontWeight.SemiBold, modifier = Modifier.padding(top = 8.dp))
-                ExportDest.entries.forEach { d ->
-                    val enabled = d != ExportDest.SMB || vm.settings.smbEnabled
-                    OutlinedButton(
-                        onClick = { vm.export(kind, format, d, includeNoEan); onClose() }, enabled = enabled,
-                        modifier = Modifier.fillMaxWidth().padding(top = 4.dp),
-                    ) { Text(if (enabled) d.label else "${d.label} (configurar en Ajustes)") }
-                }
-            }
-        },
-        confirmButton = {}, dismissButton = { TextButton(onClick = onClose) { Text("Cerrar") } },
-    )
 }
 
 @Composable
@@ -495,6 +465,8 @@ fun SettingsScreen(vm: MainViewModel) {
         OutlinedButton(onClick = { vm.testSmb() }, enabled = host.isNotBlank() && share.isNotBlank()) { Text("Probar conexión") }
         Text("La contraseña se guarda cifrada en el equipo.", fontSize = 12.sp, color = Color.Gray)
 
+        ExportSettingsSection(vm)
+
         Section("Grabación de etiquetas")
         Field("Largo del prefijo de empresa GS1 (6-12)", cpLen, number = true) {
             cpLen = it; it.toIntOrNull()?.let { n -> if (n in 6..12) s.companyPrefixLength = n }
@@ -531,6 +503,35 @@ private fun Field(label: String, value: String, secret: Boolean = false, number:
         visualTransformation = if (secret) PasswordVisualTransformation() else androidx.compose.ui.text.input.VisualTransformation.None,
         keyboardOptions = KeyboardOptions(keyboardType = if (number) KeyboardType.Number else if (secret) KeyboardType.Password else KeyboardType.Uri),
     )
+}
+
+/** Configuración → Exportar · Identificar RFID: chosen once, the Exportar button uses it without asking. */
+@Composable
+private fun ExportSettingsSection(vm: MainViewModel) {
+    val s = vm.settings
+    var kind by remember { mutableStateOf(s.exportKind) }
+    var dest by remember { mutableStateOf(s.exportDest) }
+    var noEan by remember { mutableStateOf(s.exportIncludeNoEan) }
+    Section("Exportar · Identificar RFID")
+    Text("Contenido")
+    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        ExportKind.entries.forEach { k -> FilterChip(selected = kind == k, onClick = { kind = k; s.exportKind = k }, label = { Text(k.label) }) }
+    }
+    Text("EAN: un renglón por EAN con su cantidad · EAN + detalle: un renglón por etiqueta (EAN, UID, serial, fecha)", fontSize = 12.sp, color = Color.Gray)
+    Text("Formato")
+    FilterChip(selected = true, onClick = {}, label = { Text("CSV") })
+    Text("Destino")
+    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        ExportDest.entries.forEach { d -> FilterChip(selected = dest == d, onClick = { dest = d; s.exportDest = d }, label = { Text(d.label) }) }
+    }
+    Text(
+        if (dest == ExportDest.DOWNLOADS) "Descargas = carpeta Descargas/InventarioRFID del equipo"
+        else if (s.smbEnabled) "Se envía a la carpeta de red de arriba" else "Complete la carpeta de red de arriba para usar este destino",
+        fontSize = 12.sp, color = if (dest == ExportDest.SMB && !s.smbEnabled) Red else Color.Gray,
+    )
+    Row(verticalAlignment = Alignment.CenterVertically) {
+        Text("Incluir etiquetas sin EAN", Modifier.weight(1f)); Switch(noEan, { noEan = it; s.exportIncludeNoEan = it })
+    }
 }
 
 /** Configuración → Oracle WMS (Auditar LPN WMS). */

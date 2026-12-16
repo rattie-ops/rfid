@@ -4,6 +4,8 @@ import android.content.Context
 import android.content.SharedPreferences
 import androidx.security.crypto.EncryptedSharedPreferences
 import androidx.security.crypto.MasterKey
+import com.aswgroup.rfidinventory.export.ExportDest
+import com.aswgroup.rfidinventory.export.ExportKind
 import com.aswgroup.rfidinventory.print.PrintDpiOption
 import com.aswgroup.rfidinventory.print.PrintSpeedOption
 import com.aswgroup.rfidinventory.print.PrinterVisualConfig
@@ -93,6 +95,17 @@ class Settings(context: Context) {
     var autoCalibrateRfid: Boolean
         get() = prefs.getBoolean("autoCal", true)
         set(v) = prefs.edit().putBoolean("autoCal", v).apply()
+    // Identificar RFID → Exportar (CSV), chosen once here; the Exportar button uses it without asking.
+    var exportKind: ExportKind
+        get() = runCatching { ExportKind.valueOf(str("exportKind", ExportKind.EAN.name)) }.getOrDefault(ExportKind.EAN)
+        set(v) = put("exportKind", v.name)
+    var exportDest: ExportDest
+        get() = runCatching { ExportDest.valueOf(str("exportDest", ExportDest.DOWNLOADS.name)) }.getOrDefault(ExportDest.DOWNLOADS)
+        set(v) = put("exportDest", v.name)
+    var exportIncludeNoEan: Boolean
+        get() = prefs.getBoolean("exportNoEan", false)
+        set(v) = prefs.edit().putBoolean("exportNoEan", v).apply()
+
     /** Scanning an LPN prints it right away (old "modo escáner"). */
     var printOnScan: Boolean
         get() = prefs.getBoolean("printOnScan", false)

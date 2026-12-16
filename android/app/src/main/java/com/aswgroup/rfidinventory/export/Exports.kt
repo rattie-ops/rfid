@@ -13,16 +13,14 @@ import java.util.zip.ZipOutputStream
 /** A table to export: header + rows. Numbers stay numeric in Excel; EANs are text (keeps leading zeros). */
 data class Table(val sheetName: String, val headers: List<String>, val rows: List<List<Any?>>)
 
-enum class ExportKind(val label: String, val fileTag: String) {
-    EAN_QTY("EAN + cantidad", "EAN_QTY"),
-    ZONE_EAN_QTY("Zona + EAN + cantidad", "ZONA_EAN_QTY"),
-    EPC_DETAIL("Detalle por etiqueta (EPC)", "DETALLE_EPC"),
+/** Identificar RFID export content, chosen once in Configuración. */
+enum class ExportKind(val label: String, val fileSuffix: String) {
+    EAN("EAN", ""),                       // one row per EAN with its quantity
+    EAN_DETAIL("EAN + detalle", "_detalle"), // one row per tag: EAN, UID, serial, read time
 }
 
-enum class ExportFormat(val ext: String, val mime: String) {
-    CSV("csv", "text/csv"),
-    XLSX("xlsx", "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"),
-}
+/** Where Exportar saves the file, chosen once in Configuración. */
+enum class ExportDest(val label: String) { SMB("Carpeta de red"), DOWNLOADS("Descargas") }
 
 object Exports {
     const val NO_EAN = "SIN_EAN"
@@ -38,18 +36,15 @@ object Exports {
         rows.filter { includeNoEan || it.gtin != null }.map { listOf(ean(it.gtin), it.qty) },
     )
 
-    fun zoneEanQty(rows: List<GtinQty>, includeNoEan: Boolean): Table = Table(
-        "Inventario", listOf("ZONA", "EAN", "QTY"),
-        rows.filter { includeNoEan || it.gtin != null }.map { listOf(it.zoneCode ?: "", ean(it.gtin), it.qty) },
-    )
-
-    fun epcDetail(tags: List<TagRow>): Table {
+    /** One row per tag (UID = EPC). Tags whose EPC is not an SGTIN-96 go out as SIN_EAN only when [includeNoEan]. */
+    fun eanDetail(tags: List<TagRow>, includeNoEan: Boolean): Table {
         val fmt = SimpleDateFormat("yyyy-MM-dd HH:mm:ss", Locale.US)
         return Table(
-            "Etiquetas", listOf("EPC", "GTIN14", "EAN", "SERIAL", "ZONA", "RSSI", "PRIMERA_LECTURA"),
-            tags.map { t ->
+            "Etiquetas", listOf("EAN", "UID", "SERIAL", "FECHA_LECTURA"),
+            tags.mapNotNull { t ->
                 val d = Sgtin96.decode(t.epc)
-                listOf(t.epc, d?.gtin14 ?: "", d?.ean ?: NO_EAN, d?.serial?.toString() ?: "", t.zoneCode ?: "", t.rssi, fmt.format(Date(t.firstSeen)))
+                if (d == null && !includeNoEan) null
+                else listOf(d?.ean ?: NO_EAN, t.epc, d?.serial?.toString() ?: "", fmt.format(Date(t.firstSeen)))
             },
         )
     }
@@ -63,12 +58,24 @@ object Exports {
 
     private fun esc(s: String) = if (s.any { it == ',' || it == '"' || it == '\n' || it == '\r' }) "\"" + s.replace("\"", "\"\"") + "\"" else s
 
-    fun bytes(t: Table, f: ExportFormat): ByteArray = if (f == ExportFormat.CSV) csv(t) else Xlsx.write(t)
+    const val AUTO_PREFIX = "rfid_ean_"
+    private fun stamp(d: Date) = SimpleDateFormat("yyyyMMdd_HHmmss", Locale.US).format(d)
 
-    fun fileName(sessionName: String, kind: ExportKind, f: ExportFormat, now: Date = Date()): String {
-        val safe = sessionName.replace(Regex("[^A-Za-z0-9_-]+"), "_").trim('_').take(40).ifEmpty { "conteo" }
-        val ts = SimpleDateFormat("yyyyMMdd_HHmmss", Locale.US).format(now)
-        return "${safe}_${kind.fileTag}_$ts.${f.ext}"
+    /** Name of an Identificar RFID reading started without a name: rfid_ean_20261216_143005. */
+    fun autoSessionName(now: Date = Date()) = AUTO_PREFIX + stamp(now)
+
+    /**
+     * CSV file name. Auto-named readings keep their own name (it already has the date);
+     * a name typed by the user gets the export date appended. "_detalle" marks the per-tag file.
+     */
+    fun fileName(sessionName: String, kind: ExportKind, now: Date = Date()): String {
+        val safe = sessionName.replace(Regex("[^A-Za-z0-9_-]+"), "_").trim('_').take(40)
+        val base = when {
+            safe.isEmpty() -> autoSessionName(now)
+            safe.matches(Regex("${AUTO_PREFIX}\\d{8}_\\d{6}")) -> safe
+            else -> "${safe}_${stamp(now)}"
+        }
+        return "$base${kind.fileSuffix}.csv"
     }
 }
 
