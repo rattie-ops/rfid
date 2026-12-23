@@ -88,7 +88,9 @@ object ZplGenerator {
     /** The label itself. [rfidBlock] = null → normal label (no tag, no 2D code). */
     fun label(f: Fields, config: PrinterVisualConfig, rfidBlock: String?): String = buildString {
         val rfid = rfidBlock != null
-        val c = config.copy(rfid = rfid)   // the label size follows the design (RFID 5.4 × 3.3, normal 5.7 × 3.2)
+        // The label size follows the design (RFID or normal).
+        val c = if (config.rfid == rfid && config.labelSize.rfid == rfid) config
+            else config.copy(rfid = rfid, labelSize = LabelSizeOption.default(rfid))
         val k = c.dpi.dotsPerInch / DESIGN_DPI.toFloat()
         fun n(v: Int) = (v * k).roundToInt().coerceAtLeast(1)
         val pw = c.labelWidthDots

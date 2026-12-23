@@ -56,6 +56,7 @@ import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.aswgroup.rfidinventory.print.LabelSizeOption
 import com.aswgroup.rfidinventory.print.PriceItem
 import com.aswgroup.rfidinventory.print.PrintDpiOption
 import com.aswgroup.rfidinventory.print.PrintSpeedOption
@@ -246,7 +247,6 @@ fun PrintSettingsSection(vm: MainViewModel) {
     PField("Contraseña", pass, secret = true) { pass = it; s.lpnPassword = it }
     Text("La contraseña se guarda cifrada en el equipo.", fontSize = 12.sp, color = Color.Gray)
 
-    Text("Etiqueta RFID 5.4 × 3.3 cm y etiqueta normal 5.7 × 3.2 cm.", fontSize = 12.sp, color = Color.Gray, modifier = Modifier.padding(top = 6.dp))
     Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth()) {
         Text("Calibrar RFID al inicio de cada LPN", Modifier.weight(1f))
         Switch(autoCal, { autoCal = it; s.autoCalibrateRfid = it })
@@ -256,14 +256,20 @@ fun PrintSettingsSection(vm: MainViewModel) {
     PrinterBlock(vm, rfid = false)
 }
 
+/** Configuración (Tienda) → the store's RFID printer, used by Etiquetas RFID → Imprimir. */
 @Composable
-private fun PrinterBlock(vm: MainViewModel, rfid: Boolean) {
+fun StorePrinterSection(vm: MainViewModel) = PrinterBlock(vm, rfid = true, title = "Impresora RFID de la tienda")
+
+@Composable
+private fun PrinterBlock(vm: MainViewModel, rfid: Boolean, title: String? = null) {
     val s = vm.settings
     var c by remember { mutableStateOf(s.printerConfig(rfid)) }
     fun save(n: PrinterVisualConfig) { c = n; s.savePrinterConfig(rfid, n) }
 
-    PTitle(if (rfid) "Impresora RFID (artículos sin etiqueta RFID)" else "Impresora normal (artículos con RFID de fábrica)")
+    PTitle(title ?: if (rfid) "Impresora RFID (artículos sin etiqueta RFID)" else "Impresora normal (artículos con RFID de fábrica)")
     PField("IP de la impresora (puerto 9100)", c.ip, number = false, uri = true) { save(c.copy(ip = it.trim())) }
+    PDropdown("Tamaño de etiqueta", LabelSizeOption.forPrinter(rfid), c.labelSize, { it.label }) { save(c.copy(labelSize = it)) }
+    Text("Cuando haya otros modelos de etiqueta aparecerán en esta lista.", fontSize = 11.sp, color = Color.Gray)
     Text("Resolución", fontSize = 13.sp, modifier = Modifier.padding(top = 4.dp))
     PChips(PrintDpiOption.entries, c.dpi, { it.label }) { save(c.copy(dpi = it)) }
 
@@ -290,6 +296,25 @@ private fun PField(label: String, value: String, secret: Boolean = false, number
             keyboardType = when { number -> KeyboardType.Number; secret -> KeyboardType.Password; uri -> KeyboardType.Uri; else -> KeyboardType.Text },
         ),
     )
+}
+
+/** Drop-down list (read-only box + menu). */
+@Composable
+private fun <T> PDropdown(label: String, options: List<T>, selected: T, text: (T) -> String, onSelect: (T) -> Unit) {
+    var open by remember { mutableStateOf(false) }
+    Box(Modifier.fillMaxWidth().padding(top = 4.dp)) {
+        OutlinedTextField(
+            text(selected), {}, readOnly = true, singleLine = true, label = { Text(label) },
+            trailingIcon = { Text(if (open) "▴" else "▾", fontSize = 18.sp) }, modifier = Modifier.fillMaxWidth(),
+        )
+        // A read-only text field does not report taps: a transparent layer on top opens the list.
+        Box(Modifier.matchParentSize().clickable { open = true })
+        androidx.compose.material3.DropdownMenu(expanded = open, onDismissRequest = { open = false }) {
+            options.forEach { o ->
+                androidx.compose.material3.DropdownMenuItem(text = { Text(text(o)) }, onClick = { onSelect(o); open = false })
+            }
+        }
+    }
 }
 
 @Composable

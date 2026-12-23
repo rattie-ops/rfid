@@ -95,7 +95,7 @@ fun App(vm: MainViewModel) {
                             Screen.INVENTORY -> "Conteo Inventario"
                             Screen.COUNT -> active?.name ?: "Conteo"
                             Screen.LOCATE -> "Búsqueda de Artículo"
-                            Screen.ENCODE -> "Grabar Etiquetas RFID"
+                            Screen.ENCODE -> "Etiquetas RFID"
                             Screen.RECEIVE -> "Recepción de PO"
                             Screen.PRINT -> "Imprimir Etiquetas"
                             Screen.SETTINGS -> "Configuración"

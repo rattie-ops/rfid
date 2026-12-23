@@ -134,6 +134,7 @@ class Settings(context: Context) {
             speed = PrintSpeedOption.fromIps(prefs.getInt(k + "speed", d.speed.ips)),
             darkness = prefs.getInt(k + "dark", d.darkness).coerceIn(0, 30),
             rfid = rfid,
+            labelSize = com.aswgroup.rfidinventory.print.LabelSizeOption.fromName(str(k + "size"), rfid),
         )
     }
 
@@ -144,6 +145,7 @@ class Settings(context: Context) {
             .putInt(k + "dpi", c.dpi.dotsPerInch)
             .putInt(k + "speed", c.speed.ips)
             .putInt(k + "dark", c.darkness.coerceIn(0, 30))
+            .putString(k + "size", c.labelSize.name)
             .apply()
     }
 

@@ -438,12 +438,21 @@ fun EncodeScreen(vm: MainViewModel) {
     val focus = remember { androidx.compose.ui.focus.FocusRequester() }
     Column(Modifier.fillMaxSize().padding(16.dp)) {
         Text("1. Escanee el código de barras del artículo (o escríbalo).")
-        OutlinedTextField(
-            ui.gtin, { vm.setEncodeGtin(it) }, label = { Text("EAN / UPC") }, singleLine = true,
-            supportingText = { Text("Si al código le faltan ceros adelante (11-13 dígitos), se agregan solos") },
-            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number, imeAction = ImeAction.Done),
-            modifier = Modifier.fillMaxWidth().padding(vertical = 8.dp).focusRequester(focus),
-        )
+        Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth().padding(vertical = 8.dp)) {
+            OutlinedTextField(
+                ui.gtin, { vm.setEncodeGtin(it) }, label = { Text("EAN / UPC") }, singleLine = true,
+                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number, imeAction = ImeAction.Done),
+                modifier = Modifier.weight(1f).focusRequester(focus),
+            )
+            // Codificar | Imprimir. Imprimir needs the price from Retail Pro (server): shown, but not available yet.
+            Column(horizontalAlignment = Alignment.CenterHorizontally, modifier = Modifier.padding(start = 10.dp).width(84.dp)) {
+                Text("Codificar", fontSize = 12.sp, fontWeight = FontWeight.Bold, color = MaterialThemePrimary())
+                Switch(checked = false, onCheckedChange = null, enabled = false)
+            }
+        }
+        Text("Si al código le faltan ceros adelante (11-13 dígitos), se agregan solos.", fontSize = 12.sp, color = Color.Gray)
+        Text("Imprimir: disponible cuando el servidor esté conectado a Retail Pro.", fontSize = 12.sp, color = Color.Gray,
+            modifier = Modifier.padding(bottom = 8.dp))
         Text("2. Acerque UNA etiqueta en blanco al lector y presione Grabar (o el gatillo).")
         Text(
             "Prefijo de empresa GS1: ${vm.settings.companyPrefixLength} dígitos" + if (vm.settings.serverEnabled) " · seriales del servidor" else " · seriales locales",
@@ -557,6 +566,8 @@ fun SettingsScreen(vm: MainViewModel) {
         if (bodega) {
             WmsSettingsSection(vm)
             PrintSettingsSection(vm)
+        } else {
+            StorePrinterSection(vm)
         }
 
         Text("ID del equipo: ${vm.deviceId}", fontSize = 12.sp, color = Color.Gray, textAlign = TextAlign.Center, modifier = Modifier.fillMaxWidth().padding(top = 16.dp))

@@ -62,15 +62,15 @@ private val RECEIVE_PO = Opt("Recepción de PO", "Recibir mercancía con RFID", 
 private val IDENTIFY = Opt("Identificar RFID", "Artículos con RFID de fábrica", Icons.Filled.AssignmentTurnedIn, Color(0xFF8A3B12), Color(0xFFF8E1D5), Screen.COUNTS)
 private val LOCATE = Opt("Búsqueda de Artículo", "Por EAN o UID", Icons.Filled.Search, Color(0xFF0B7A75), Color(0xFFD5F2EF), Screen.LOCATE)
 private val AUDIT = Opt("Auditar LPN WMS", "Caja vs Oracle WMS", Icons.Filled.LocalShipping, Color(0xFFB35C00), Color(0xFFFBE7D0), Screen.AUDIT)
-private val ENCODE = Opt("Grabar Etiquetas RFID", "Codificar EPC", Icons.Filled.LocalOffer, Color(0xFF6B3FA0), Color(0xFFE9DDF7), Screen.ENCODE)
+private val ENCODE = Opt("Etiquetas RFID", "Codificar o imprimir", Icons.Filled.LocalOffer, Color(0xFF6B3FA0), Color(0xFFE9DDF7), Screen.ENCODE)
 private val PRINT = Opt("Imprimir Etiquetas", "Por LPN · precio y RFID", Icons.Filled.Print, Color(0xFF2E6B2E), Color(0xFFDDF0DD), Screen.PRINT)
 
 /** Menus of each device type (Configuración → Tipo de equipo). */
 private fun itemsFor(type: DeviceType): List<MenuItem> {
     val opts = when (type) {
-        DeviceType.BODEGA -> listOf(AUDIT, PRINT, ENCODE, IDENTIFY, LOCATE)
-        DeviceType.TIENDA -> listOf(COUNT, RECEIVE_PO, IDENTIFY, LOCATE, ENCODE)
-    } + Opt("Configuración", if (type == DeviceType.BODEGA) "Lector, WMS, SAP, impresoras" else "Tienda, lector, servidor",
+        DeviceType.BODEGA -> listOf(AUDIT, PRINT, IDENTIFY, LOCATE)
+        DeviceType.TIENDA -> listOf(COUNT, RECEIVE_PO, ENCODE, IDENTIFY, LOCATE)
+    } + Opt("Configuración", if (type == DeviceType.BODEGA) "Lector, WMS, SAP, impresoras" else "Tienda, lector, impresora",
         Icons.Filled.Settings, Color(0xFF4A4F5A), Color(0xFFE6E8EC), Screen.SETTINGS)
     return opts.mapIndexed { i, o -> MenuItem(i + 1, o.title, o.subtitle, o.icon, o.color, o.tint, o.screen) }
 }
@@ -160,8 +160,8 @@ private fun DeviceTypeChooser(modifier: Modifier, onPick: (DeviceType) -> Unit) 
         Text("¿Dónde se usa este equipo?", fontSize = 20.sp, fontWeight = FontWeight.Bold, color = Color(0xFF1B1B1F))
         Text("Se puede cambiar cuando quiera en Configuración.", fontSize = 12.sp, color = Color(0xFF74777F), modifier = Modifier.padding(top = 4.dp))
         listOf(
-            Triple(DeviceType.BODEGA, "Auditar LPN, imprimir por LPN, grabar, identificar, buscar", Color(0xFFD9822B)),
-            Triple(DeviceType.TIENDA, "Conteo, recepción de PO, identificar, buscar, grabar", Color(0xFF2E9E8F)),
+            Triple(DeviceType.BODEGA, "Auditar LPN, imprimir por LPN, identificar, buscar", Color(0xFFD9822B)),
+            Triple(DeviceType.TIENDA, "Conteo, recepción de PO, etiquetas RFID, identificar, buscar", Color(0xFF2E9E8F)),
         ).forEach { (t, sub, c) ->
             Card(
                 onClick = { onPick(t) },

@@ -43,11 +43,20 @@ enum class PrintDpiOption(val label: String, val dotsPerInch: Int) {
     }
 }
 
-/** Real label sizes (measured): RFID 5.4 × 3.3 cm, normal 5.7 × 3.2 cm. */
-const val RFID_LABEL_WIDTH_CM = 5.4
-const val RFID_LABEL_HEIGHT_CM = 3.3
-const val NORMAL_LABEL_WIDTH_CM = 5.7
-const val NORMAL_LABEL_HEIGHT_CM = 3.2
+/**
+ * Label models, chosen per printer in Configuración (drop-down). Today one per printer type; new models are added
+ * here (with their design in ZplGenerator) when they exist.
+ */
+enum class LabelSizeOption(val label: String, val widthCm: Double, val heightCm: Double, val rfid: Boolean) {
+    RFID_54X33("5.4 × 3.3 cm", 5.4, 3.3, true),
+    NORMAL_57X32("5.7 × 3.2 cm", 5.7, 3.2, false);
+
+    companion object {
+        fun forPrinter(rfid: Boolean) = entries.filter { it.rfid == rfid }
+        fun default(rfid: Boolean) = forPrinter(rfid).first()
+        fun fromName(name: String?, rfid: Boolean) = forPrinter(rfid).firstOrNull { it.name == name } ?: default(rfid)
+    }
+}
 
 /**
  * One printer (RFID or normal). Position corrections are not here on purpose: if a printer prints shifted,
@@ -58,11 +67,13 @@ data class PrinterVisualConfig(
     val dpi: PrintDpiOption,
     val speed: PrintSpeedOption,
     val darkness: Int,
-    /** true = RFID printer (5.4 × 3.3 cm labels), false = normal printer (5.7 × 3.2 cm). */
+    /** true = RFID printer, false = normal printer. */
     val rfid: Boolean = false,
+    /** Label model loaded in this printer. */
+    val labelSize: LabelSizeOption = LabelSizeOption.default(rfid),
 ) {
-    val widthCm: Double get() = if (rfid) RFID_LABEL_WIDTH_CM else NORMAL_LABEL_WIDTH_CM
-    val heightCm: Double get() = if (rfid) RFID_LABEL_HEIGHT_CM else NORMAL_LABEL_HEIGHT_CM
+    val widthCm: Double get() = labelSize.widthCm
+    val heightCm: Double get() = labelSize.heightCm
     val labelWidthDots: Int get() = (widthCm / 2.54 * dpi.dotsPerInch).roundToInt()
     val labelLengthDots: Int get() = (heightCm / 2.54 * dpi.dotsPerInch).roundToInt()
 
