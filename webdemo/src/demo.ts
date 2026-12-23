@@ -2,6 +2,7 @@
 // Implements the same /api routes as backend/app/main.py with data kept in localStorage.
 import { decodeSgtin96, encodeSgtin96, normalizeGtin } from "./sgtin";
 import { FACTORY_TEMPLATES } from "./labelTemplates";
+import { countDetail, reportData } from "./reportData";
 
 type Site = { id: number; code: string; name: string; type: string; system: string; external_id: string | null; country: string | null; brand: string | null };
 type Zone = { id: number; site_id: number; code: string; name: string };
@@ -242,6 +243,8 @@ export async function demoRequest(method: string, path: string, body: unknown): 
       return { lines: totals.size, units: [...totals.values()].reduce((a, b) => a + b, 0), unmatched_items: [...new Set(unmatched)].slice(0, 100), unmatched_count: unmatched.length };
     })();
     if (p === "/reports/count-history" && method === "GET") return countHistory(q);
+    if (p === "/reports/weekly" && method === "GET") return reportData();
+    if (seg[0] === "reports" && seg[1] === "count" && seg[3] === "detail" && method === "GET") return countDetail(Number(seg[2]));
     if (seg[0] === "label-templates") return labelTemplates(method, seg, body);
     if (seg[0] === "sites" && seg[2] === "zones" && method === "POST") { const b = body as Zone; const z = { id: nextId(), site_id: Number(seg[1]), code: b.code, name: b.name }; db.zones.push(z); return { id: z.id }; }
     if (p === "/products" && method === "GET") {

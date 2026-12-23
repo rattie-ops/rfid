@@ -3,6 +3,7 @@ import { CountSession, DEMO, DashRow, HistoryRow, LabelTemplate, LabelTemplateRo
 import { AUTO_FIELDS, FIELDS, SAMPLES, designWarnings, drawZpl, fieldValues, fillTemplate } from "./zplPreview";
 import Logo from "./Logo";
 import DownloadApp from "./DownloadApp";
+import { StoreReport, WeeklyReport } from "./Reports";
 
 // ------------------------------------------------------------------ tiny hash router
 function useRoute() {
@@ -506,7 +507,7 @@ function DesignEditor({ id }: { id: string }) {
 export default function App() {
   const route = useRoute();
   const [page, id] = route;
-  const nav = [["", "Panel"], ["conteos", "Conteos"], ["historial", "Historial de conteos"], ["sites", "Tiendas y bodegas"], ["products", "Productos"], ["disenos", "🏷️ Diseños de etiqueta"], ["app", "📱 Descargar app"]];
+  const nav = [["", "Panel"], ["reporte", "📊 Reporte semanal"], ["conteos", "Conteos"], ["historial", "Historial de conteos"], ["sites", "Tiendas y bodegas"], ["products", "Productos"], ["disenos", "🏷️ Diseños de etiqueta"], ["app", "📱 Descargar app"]];
   const isCounts = page === "conteos" || page === "sessions";   // old #/sessions links keep working
   return (
     <div className="layout">
@@ -527,6 +528,8 @@ export default function App() {
       <main>
         {isCounts && id ? <SessionDetail id={Number(id)} />
           : isCounts ? <Sessions />
+          : page === "reporte" && id === "tienda" ? <StoreReport id={Number(route[2])} />
+          : page === "reporte" ? <WeeklyReport />
           : page === "historial" ? <History />
           : page === "sites" ? <Sites />
           : page === "products" ? <Products />
