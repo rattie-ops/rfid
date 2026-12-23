@@ -43,9 +43,11 @@ enum class PrintDpiOption(val label: String, val dotsPerInch: Int) {
     }
 }
 
-/** The only label: 5.5 cm × 3.5 cm. */
-const val LABEL_WIDTH_CM = 5.5
-const val LABEL_HEIGHT_CM = 3.5
+/** Real label sizes (measured): RFID 5.4 × 3.3 cm, normal 5.7 × 3.2 cm. */
+const val RFID_LABEL_WIDTH_CM = 5.4
+const val RFID_LABEL_HEIGHT_CM = 3.3
+const val NORMAL_LABEL_WIDTH_CM = 5.7
+const val NORMAL_LABEL_HEIGHT_CM = 3.2
 
 /**
  * One printer (RFID or normal). Position corrections are not here on purpose: if a printer prints shifted,
@@ -56,12 +58,16 @@ data class PrinterVisualConfig(
     val dpi: PrintDpiOption,
     val speed: PrintSpeedOption,
     val darkness: Int,
+    /** true = RFID printer (5.4 × 3.3 cm labels), false = normal printer (5.7 × 3.2 cm). */
+    val rfid: Boolean = false,
 ) {
-    val labelWidthDots: Int get() = (LABEL_WIDTH_CM / 2.54 * dpi.dotsPerInch).roundToInt()
-    val labelLengthDots: Int get() = (LABEL_HEIGHT_CM / 2.54 * dpi.dotsPerInch).roundToInt()
+    val widthCm: Double get() = if (rfid) RFID_LABEL_WIDTH_CM else NORMAL_LABEL_WIDTH_CM
+    val heightCm: Double get() = if (rfid) RFID_LABEL_HEIGHT_CM else NORMAL_LABEL_HEIGHT_CM
+    val labelWidthDots: Int get() = (widthCm / 2.54 * dpi.dotsPerInch).roundToInt()
+    val labelLengthDots: Int get() = (heightCm / 2.54 * dpi.dotsPerInch).roundToInt()
 
     companion object {
-        fun normalDefault(ip: String = "") = PrinterVisualConfig(ip, PrintDpiOption.DEFAULT, PrintSpeedOption.DEFAULT, 10)
-        fun rfidDefault(ip: String = "") = PrinterVisualConfig(ip, PrintDpiOption.DEFAULT, PrintSpeedOption.DEFAULT, 10)
+        fun normalDefault(ip: String = "") = PrinterVisualConfig(ip, PrintDpiOption.DEFAULT, PrintSpeedOption.DEFAULT, 10, rfid = false)
+        fun rfidDefault(ip: String = "") = PrinterVisualConfig(ip, PrintDpiOption.DEFAULT, PrintSpeedOption.DEFAULT, 10, rfid = true)
     }
 }

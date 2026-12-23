@@ -246,7 +246,7 @@ fun PrintSettingsSection(vm: MainViewModel) {
     PField("Contraseña", pass, secret = true) { pass = it; s.lpnPassword = it }
     Text("La contraseña se guarda cifrada en el equipo.", fontSize = 12.sp, color = Color.Gray)
 
-    Text("Etiqueta 5.5 × 3.5 cm: un diseño RFID y uno normal.", fontSize = 12.sp, color = Color.Gray, modifier = Modifier.padding(top = 6.dp))
+    Text("Etiqueta RFID 5.4 × 3.3 cm y etiqueta normal 5.7 × 3.2 cm.", fontSize = 12.sp, color = Color.Gray, modifier = Modifier.padding(top = 6.dp))
     Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth()) {
         Text("Calibrar RFID al inicio de cada LPN", Modifier.weight(1f))
         Switch(autoCal, { autoCal = it; s.autoCalibrateRfid = it })

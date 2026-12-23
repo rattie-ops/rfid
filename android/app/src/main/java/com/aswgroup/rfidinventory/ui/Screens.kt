@@ -431,8 +431,21 @@ fun SettingsScreen(vm: MainViewModel) {
     var domain by remember { mutableStateOf(s.smbDomain) }
     var cpLen by remember { mutableStateOf(s.companyPrefixLength.toString()) }
 
+    val type by vm.deviceType.collectAsState()
+    val bodega = type == com.aswgroup.rfidinventory.data.DeviceType.BODEGA
+    var stripZeros by remember { mutableStateOf(s.scanStripZeros) }
+
     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        StoreSettingsSection(vm)
+        // Bodega / Tienda: each type sees only its menus and settings. Changes at once, no PIN.
+        Section("Tipo de equipo")
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            com.aswgroup.rfidinventory.data.DeviceType.entries.forEach { t ->
+                FilterChip(selected = type == t, onClick = { vm.setDeviceType(t) }, label = { Text(t.label) }, modifier = Modifier.weight(1f))
+            }
+        }
+        Text("Define los menús que ve este equipo.", fontSize = 12.sp, color = Color.Gray)
+
+        if (!bodega) StoreSettingsSection(vm)
 
         Section("Lector")
         Row(verticalAlignment = Alignment.CenterVertically) {
@@ -445,11 +458,23 @@ fun SettingsScreen(vm: MainViewModel) {
 
         Section("Ajuste de Potencia RFID")
         Text("Más potencia = lee más lejos. Menos potencia = solo lo que está cerca (evita leer la zona de al lado).", fontSize = 12.sp, color = Color.Gray)
-        PowerSlider("1. Conteos de Inventario", s.powerCount, "Recomendado 30 dBm (máximo alcance)") { s.powerCount = it }
-        PowerSlider("2. Búsqueda de Artículo", s.powerLocate, "Recomendado 30 dBm; bájela para afinar cuando ya está cerca") { s.powerLocate = it }
-        PowerSlider("3. Recibir Mercancía", s.powerReceive, "Recomendado 20-25 dBm para leer solo la caja frente al lector") { s.powerReceive = it }
-        PowerSlider("4. Grabar Etiquetas", s.powerEncode, "Recomendado 10-15 dBm para grabar solo la etiqueta pegada al lector") { s.powerEncode = it }
-        PowerSlider("5. Auditar LPN WMS", s.powerAudit, "Recomendado 15-20 dBm: lee la caja de enfrente y no las vecinas") { s.powerAudit = it }
+        if (bodega) {
+            PowerSlider("1. Auditar LPN WMS", s.powerAudit, "Recomendado 15-20 dBm: lee la caja de enfrente y no las vecinas") { s.powerAudit = it }
+            PowerSlider("2. Identificar RFID", s.powerCount, "Recomendado 30 dBm (máximo alcance)") { s.powerCount = it }
+            PowerSlider("3. Búsqueda de Artículo", s.powerLocate, "Recomendado 30 dBm; bájela para afinar cuando ya está cerca") { s.powerLocate = it }
+            PowerSlider("4. Grabar Etiquetas", s.powerEncode, "Recomendado 10-15 dBm para grabar solo la etiqueta pegada al lector") { s.powerEncode = it }
+        } else {
+            PowerSlider("1. Conteo Inventario e Identificar RFID", s.powerCount, "Recomendado 30 dBm (máximo alcance)") { s.powerCount = it }
+            PowerSlider("2. Búsqueda de Artículo", s.powerLocate, "Recomendado 30 dBm; bájela para afinar cuando ya está cerca") { s.powerLocate = it }
+            PowerSlider("3. Recepción de PO", s.powerReceive, "Recomendado 20-25 dBm para leer solo la caja frente al lector") { s.powerReceive = it }
+            PowerSlider("4. Grabar Etiquetas", s.powerEncode, "Recomendado 10-15 dBm para grabar solo la etiqueta pegada al lector") { s.powerEncode = it }
+        }
+
+        Section("Escáner de código de barras")
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Text("Quitar ceros a la izquierda al escanear", Modifier.weight(1f)); Switch(stripZeros, { stripZeros = it; s.scanStripZeros = it })
+        }
+        Text("Se aplica a todos los escaneos de la app. Ej.: 0012345678905 → 12345678905.", fontSize = 12.sp, color = Color.Gray)
 
         Section("Servidor (opcional)")
         Field("URL del servidor (ej. http://192.168.1.20:8000)", server) { server = it; s.serverUrl = it }
@@ -472,9 +497,10 @@ fun SettingsScreen(vm: MainViewModel) {
             cpLen = it; it.toIntOrNull()?.let { n -> if (n in 6..12) s.companyPrefixLength = n }
         }
 
-        WmsSettingsSection(vm)
-
-        PrintSettingsSection(vm)
+        if (bodega) {
+            WmsSettingsSection(vm)
+            PrintSettingsSection(vm)
+        }
 
         Text("ID del equipo: ${vm.deviceId}", fontSize = 12.sp, color = Color.Gray, textAlign = TextAlign.Center, modifier = Modifier.fillMaxWidth().padding(top = 16.dp))
     }

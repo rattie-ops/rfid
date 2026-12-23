@@ -11,6 +11,9 @@ import com.aswgroup.rfidinventory.print.PrintSpeedOption
 import com.aswgroup.rfidinventory.print.PrinterVisualConfig
 import com.aswgroup.rfidinventory.reader.ReadMode
 
+/** Where the device is used: each type sees only its own menus and settings. */
+enum class DeviceType(val label: String) { BODEGA("Bodega"), TIENDA("Tienda") }
+
 /** All settings, stored encrypted on the device (includes the SMB password and API key). */
 class Settings(context: Context) {
     private val prefs: SharedPreferences = run {
@@ -106,6 +109,16 @@ class Settings(context: Context) {
         get() = prefs.getBoolean("exportNoEan", false)
         set(v) = prefs.edit().putBoolean("exportNoEan", v).apply()
 
+    /** Bodega or Tienda: decides which menus and settings this device shows. null = not chosen yet (first start). */
+    var deviceType: DeviceType?
+        get() = str("deviceType").let { v -> DeviceType.entries.firstOrNull { it.name == v } }
+        set(v) = put("deviceType", v?.name ?: "")
+
+    /** Barcode scans: remove all leading zeros (0012345678905 → 12345678905). On by default. */
+    var scanStripZeros: Boolean
+        get() = prefs.getBoolean("scanStripZeros", true)
+        set(v) = prefs.edit().putBoolean("scanStripZeros", v).apply()
+
     /** Scanning an LPN prints it right away (old "modo escáner"). */
     var printOnScan: Boolean
         get() = prefs.getBoolean("printOnScan", false)
@@ -120,6 +133,7 @@ class Settings(context: Context) {
             dpi = PrintDpiOption.fromDpi(prefs.getInt(k + "dpi", d.dpi.dotsPerInch)),
             speed = PrintSpeedOption.fromIps(prefs.getInt(k + "speed", d.speed.ips)),
             darkness = prefs.getInt(k + "dark", d.darkness).coerceIn(0, 30),
+            rfid = rfid,
         )
     }
 

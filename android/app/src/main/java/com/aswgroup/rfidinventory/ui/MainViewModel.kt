@@ -1,5 +1,8 @@
 package com.aswgroup.rfidinventory.ui
 
+import com.aswgroup.rfidinventory.data.DeviceType
+import com.aswgroup.rfidinventory.scan.cleanScan
+
 import android.app.Application
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
@@ -312,7 +315,10 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
 
     // ------------------------------------------------------------------ barcode scanner (DataWedge Intent)
     /** A barcode from the scanner: goes to the screen in front and searches at once. */
-    fun onBarcode(code: String) {
+    /** Every barcode scan goes through here: optional rule "remove all leading zeros" (Configuración → Escáner). */
+    fun onBarcode(raw: String) {
+        val code = cleanScan(raw, settings.scanStripZeros)
+        if (code.isEmpty()) return
         when (_screen.value) {
             Screen.LOCATE -> searchFor(code)
             Screen.ENCODE -> setEncodeGtin(code)
@@ -320,6 +326,16 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
             Screen.AUDIT -> fetchAudit(code)
             else -> Unit
         }
+    }
+
+    // ------------------------------------------------------------------ device type (Bodega / Tienda)
+    val deviceType = MutableStateFlow(settings.deviceType)
+
+    fun setDeviceType(t: DeviceType) {
+        if (settings.deviceType == t) return
+        settings.deviceType = t
+        deviceType.value = t
+        toast("Equipo cambiado a ${t.label}")
     }
 
     // ------------------------------------------------------------------ navigation

@@ -47,6 +47,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.aswgroup.rfidinventory.R
+import com.aswgroup.rfidinventory.data.DeviceType
 import com.aswgroup.rfidinventory.reader.ReaderStatus
 
 private data class MenuItem(
@@ -54,20 +55,31 @@ private data class MenuItem(
     val color: Color, val tint: Color, val screen: Screen,
 )
 
-private val ITEMS = listOf(
-    MenuItem(1, "Conteo Inventario", "Por categoría vs esperado", Icons.Filled.Inventory, Color(0xFF1F3864), Color(0xFFDCE6F7), Screen.INVENTORY),
-    MenuItem(2, "Identificar RFID", "Artículos con RFID de fábrica", Icons.Filled.AssignmentTurnedIn, Color(0xFF8A3B12), Color(0xFFF8E1D5), Screen.COUNTS),
-    MenuItem(3, "Búsqueda de Artículo", "Por EAN o UID", Icons.Filled.Search, Color(0xFF0B7A75), Color(0xFFD5F2EF), Screen.LOCATE),
-    MenuItem(4, "Auditar LPN WMS", "Caja vs Oracle WMS", Icons.Filled.LocalShipping, Color(0xFFB35C00), Color(0xFFFBE7D0), Screen.AUDIT),
-    MenuItem(5, "Grabar Etiquetas RFID", "Codificar EPC", Icons.Filled.LocalOffer, Color(0xFF6B3FA0), Color(0xFFE9DDF7), Screen.ENCODE),
-    MenuItem(6, "Imprimir Etiquetas", "Por LPN · precio y RFID", Icons.Filled.Print, Color(0xFF2E6B2E), Color(0xFFDDF0DD), Screen.PRINT),
-    MenuItem(7, "Configuración", "Tienda, lector, servidor", Icons.Filled.Settings, Color(0xFF4A4F5A), Color(0xFFE6E8EC), Screen.SETTINGS),
-)
+private data class Opt(val title: String, val subtitle: String, val icon: ImageVector, val color: Color, val tint: Color, val screen: Screen)
+
+private val COUNT = Opt("Conteo Inventario", "Por categoría vs esperado", Icons.Filled.Inventory, Color(0xFF1F3864), Color(0xFFDCE6F7), Screen.INVENTORY)
+private val RECEIVE_PO = Opt("Recepción de PO", "Recibir mercancía con RFID", Icons.Filled.LocalShipping, Color(0xFFB35C00), Color(0xFFFBE7D0), Screen.RECEIVE)
+private val IDENTIFY = Opt("Identificar RFID", "Artículos con RFID de fábrica", Icons.Filled.AssignmentTurnedIn, Color(0xFF8A3B12), Color(0xFFF8E1D5), Screen.COUNTS)
+private val LOCATE = Opt("Búsqueda de Artículo", "Por EAN o UID", Icons.Filled.Search, Color(0xFF0B7A75), Color(0xFFD5F2EF), Screen.LOCATE)
+private val AUDIT = Opt("Auditar LPN WMS", "Caja vs Oracle WMS", Icons.Filled.LocalShipping, Color(0xFFB35C00), Color(0xFFFBE7D0), Screen.AUDIT)
+private val ENCODE = Opt("Grabar Etiquetas RFID", "Codificar EPC", Icons.Filled.LocalOffer, Color(0xFF6B3FA0), Color(0xFFE9DDF7), Screen.ENCODE)
+private val PRINT = Opt("Imprimir Etiquetas", "Por LPN · precio y RFID", Icons.Filled.Print, Color(0xFF2E6B2E), Color(0xFFDDF0DD), Screen.PRINT)
+
+/** Menus of each device type (Configuración → Tipo de equipo). */
+private fun itemsFor(type: DeviceType): List<MenuItem> {
+    val opts = when (type) {
+        DeviceType.BODEGA -> listOf(AUDIT, PRINT, ENCODE, IDENTIFY, LOCATE)
+        DeviceType.TIENDA -> listOf(COUNT, RECEIVE_PO, IDENTIFY, LOCATE, ENCODE)
+    } + Opt("Configuración", if (type == DeviceType.BODEGA) "Lector, WMS, SAP, impresoras" else "Tienda, lector, servidor",
+        Icons.Filled.Settings, Color(0xFF4A4F5A), Color(0xFFE6E8EC), Screen.SETTINGS)
+    return opts.mapIndexed { i, o -> MenuItem(i + 1, o.title, o.subtitle, o.icon, o.color, o.tint, o.screen) }
+}
 
 /** Start screen: header with logo + reader status, and a 2-column grid of big tiles. */
 @Composable
 fun MenuScreen(vm: MainViewModel) {
     val status by vm.readerStatus.collectAsState()
+    val type by vm.deviceType.collectAsState()
     val ctx = LocalContext.current
     val version = runCatching { ctx.packageManager.getPackageInfo(ctx.packageName, 0).versionName }.getOrNull() ?: ""
 
@@ -96,8 +108,22 @@ fun MenuScreen(vm: MainViewModel) {
                 Text(txt, color = c, fontSize = 12.sp, maxLines = 1,
                     modifier = if (status is ReaderStatus.Error || status == ReaderStatus.Disconnected) Modifier.clickable { vm.reconnect() } else Modifier)
             }
-            Text(vm.deviceId, color = Color(0xFFC9D6EE), fontSize = 12.sp)
+            Column(horizontalAlignment = Alignment.End) {
+                type?.let { t ->
+                    Text(t.label.uppercase(), color = Color.White, fontSize = 11.sp, fontWeight = FontWeight.Bold,
+                        modifier = Modifier.background(if (t == DeviceType.BODEGA) Color(0xFFD9822B) else Color(0xFF2E9E8F), RoundedCornerShape(6.dp))
+                            .padding(horizontal = 8.dp, vertical = 2.dp))
+                }
+                Text(vm.deviceId, color = Color(0xFFC9D6EE), fontSize = 12.sp, modifier = Modifier.padding(top = 2.dp))
+            }
         }
+
+        val current = type
+        if (current == null) {
+            // First start: choose where this device is used (can be changed later in Configuración).
+            DeviceTypeChooser(Modifier.weight(1f)) { vm.setDeviceType(it) }
+        } else {
+        val ITEMS = itemsFor(current)
 
         // ---- tiles (2 columns). The tile height is computed from the free height, so all the options fit
         // on the screen of a TC21 (5") and a TC22 (6"); below a minimum size it scrolls instead of cutting.
@@ -115,12 +141,41 @@ fun MenuScreen(vm: MainViewModel) {
                 ITEMS.chunked(2).forEach { row ->
                     Row(horizontalArrangement = Arrangement.spacedBy(gap)) {
                         row.forEach { item -> Tile(item, Modifier.weight(1f).height(tileHeight), compact) { vm.openFromMenu(item.screen) } }
+                        if (row.size == 1) Spacer(Modifier.weight(1f))
                     }
                 }
             }
         }
+        }
         Text("v$version", color = Color(0xFF9AA0AA), fontSize = 11.sp,
             modifier = Modifier.align(Alignment.CenterHorizontally).navigationBarsPadding().padding(bottom = 6.dp))
+    }
+}
+
+/** First start: "¿Dónde se usa este equipo?" */
+@OptIn(androidx.compose.material3.ExperimentalMaterial3Api::class)
+@Composable
+private fun DeviceTypeChooser(modifier: Modifier, onPick: (DeviceType) -> Unit) {
+    Column(modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(16.dp)) {
+        Text("¿Dónde se usa este equipo?", fontSize = 20.sp, fontWeight = FontWeight.Bold, color = Color(0xFF1B1B1F))
+        Text("Se puede cambiar cuando quiera en Configuración.", fontSize = 12.sp, color = Color(0xFF74777F), modifier = Modifier.padding(top = 4.dp))
+        listOf(
+            Triple(DeviceType.BODEGA, "Auditar LPN, imprimir por LPN, grabar, identificar, buscar", Color(0xFFD9822B)),
+            Triple(DeviceType.TIENDA, "Conteo, recepción de PO, identificar, buscar, grabar", Color(0xFF2E9E8F)),
+        ).forEach { (t, sub, c) ->
+            Card(
+                onClick = { onPick(t) },
+                modifier = Modifier.fillMaxWidth().padding(top = 14.dp),
+                shape = RoundedCornerShape(16.dp),
+                colors = CardDefaults.cardColors(containerColor = Color.White),
+                border = androidx.compose.foundation.BorderStroke(2.dp, c),
+            ) {
+                Column(Modifier.padding(16.dp)) {
+                    Text(t.label, fontSize = 18.sp, fontWeight = FontWeight.Bold, color = Color(0xFF1B1B1F))
+                    Text(sub, fontSize = 12.sp, color = Color(0xFF74777F))
+                }
+            }
+        }
     }
 }
 

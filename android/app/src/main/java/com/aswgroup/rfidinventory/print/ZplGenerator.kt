@@ -7,16 +7,14 @@ import java.util.Locale
 import kotlin.math.roundToInt
 
 /**
- * The ASW label, 5.5 cm × 3.5 cm, in two versions:
- *  - RFID: writes the tag (exact EPC given by the job) and prints the 2D code (DataMatrix).
- *  - Normal: price label only.
- *
- * Positions are in dots at 300 DPI (650 × 413) and are scaled for 203 DPI printers. Everything stays inside the
- * label with a 2 mm margin and the barcode is centered, so no per-printer correction is needed.
+ * The ASW labels (same design as the web templates), in dots at 300 DPI and scaled for 203 DPI printers:
+ *  - RFID 5.4 × 3.3 cm (638 × 390): writes the tag (exact EPC given by the job) and prints the 2D code (DataMatrix).
+ *  - Normal 5.7 × 3.2 cm (673 × 378): price label only.
+ * 2 mm margin on both sides, thin barcode (module 3) centered by the app.
  *
  *   TOMMY HILFIGER                    $ 69.990
- *   WCC BLEECKER ESSENTI DESERT SK   (USD 59.99)
- *   MW0MW23485DW5 DW5   TALLA: 36 32     [2D]
+ *   WCC BLEECKER ESSENTI DESERT SK     USD 59.99
+ *   MW0MW23485DW5 DW5   Size 36 32       [2D]
  *   DESERT SKY                           0726
  *          ||||||||||||||||||||||||
  *               8720117139326
@@ -70,12 +68,31 @@ object ZplGenerator {
         return label(fields(item), configNormal, null)
     }
 
+    /** Positions (300 DPI dots) of one label design. */
+    private class Layout(
+        val brandBox: Int, val price1X: Int, val price2X: Int, val descBox: Int, val codeBox: Int,
+        val sizeX: Int, val sizeBox: Int, val colorBox: Int,
+        val dateX: Int, val dateY: Int, val dateBox: Int, val dateAlign: Char, val dmX: Int, val dmY: Int,
+        val barcodeY: Int, val numberY: Int,
+    )
+
+    private val NORMAL = Layout(
+        brandBox = 330, price1X = 378, price2X = 428, descBox = 390, codeBox = 320, sizeX = 360, sizeBox = 288, colorBox = 420,
+        dateX = 568, dateY = 142, dateBox = 80, dateAlign = 'R', dmX = 0, dmY = 0, barcodeY = 190, numberY = 320,
+    )
+    private val RFID = Layout(
+        brandBox = 310, price1X = 343, price2X = 393, descBox = 360, codeBox = 300, sizeX = 330, sizeBox = 205, colorBox = 400,
+        dateX = 549, dateY = 178, dateBox = 64, dateAlign = 'L', dmX = 549, dmY = 108, barcodeY = 202, numberY = 332,
+    )
+
     /** The label itself. [rfidBlock] = null → normal label (no tag, no 2D code). */
-    fun label(f: Fields, c: PrinterVisualConfig, rfidBlock: String?): String = buildString {
+    fun label(f: Fields, config: PrinterVisualConfig, rfidBlock: String?): String = buildString {
+        val rfid = rfidBlock != null
+        val c = config.copy(rfid = rfid)   // the label size follows the design (RFID 5.4 × 3.3, normal 5.7 × 3.2)
         val k = c.dpi.dotsPerInch / DESIGN_DPI.toFloat()
         fun n(v: Int) = (v * k).roundToInt().coerceAtLeast(1)
         val pw = c.labelWidthDots
-        val rfid = rfidBlock != null
+        val l = if (rfid) RFID else NORMAL
         fun text(x: Int, y: Int, h: Int, w: Int, box: Int, align: Char, value: String) {
             if (value.isBlank()) return
             append("^FO${n(x)},${n(y)}^A0N,${n(h)},${n(w)}^FB${n(box)},1,0,$align^FH\\^FD${zplText(value)}^FS\n")
@@ -85,29 +102,28 @@ object ZplGenerator {
         append("${c.speed.zplCommand}\n^MD${c.darkness.coerceIn(0, 30)}\n^LH0,0\n^PON\n")
         if (rfidBlock != null) append(rfidBlock)
 
-        text(25, 22, 34, 30, 330, 'L', f.brand)
-        text(355, 16, 54, 50, 270, 'R', f.price1)
-        text(405, 76, 30, 28, 220, 'R', f.price2)
-        text(25, 70, 26, 22, 370, 'L', f.description)
-        text(25, 108, 34, 28, 300, 'L', f.codeColor)
-        if (f.size.isNotBlank()) text(335, 108, 34, 28, 205, 'L', "TALLA: ${f.size}")
-        text(25, 156, 26, 22, 380, 'L', f.colorText)
+        text(25, 16, 34, 30, l.brandBox, 'L', f.brand)
+        text(l.price1X, 12, 54, 50, 270, 'R', f.price1)
+        text(l.price2X, 70, 30, 28, 220, 'R', f.price2)
+        text(25, 62, 26, 22, l.descBox, 'L', f.description)
+        text(25, 98, 34, 28, l.codeBox, 'L', f.codeColor)
+        if (f.size.isNotBlank()) text(l.sizeX, 98, 34, 28, l.sizeBox, 'L', "Size ${f.size}")
+        text(25, 140, 26, 22, l.colorBox, 'L', f.colorText)
 
-        val dateY = if (rfid) 184 else 150
         if (rfid && f.dataMatrix.isNotBlank()) {
-            append("^FO${n(545)},${n(112)}^BXN,${if (c.dpi == PrintDpiOption.DPI_203) 3 else 4},$DM_QUALITY,0,0,1,_,1^FD${f.dataMatrix}^FS\n")
+            append("^FO${n(l.dmX)},${n(l.dmY)}^BXN,${if (c.dpi == PrintDpiOption.DPI_203) 3 else 4},$DM_QUALITY,0,0,1,_,1^FD${f.dataMatrix}^FS\n")
         }
-        text(545, dateY, 18, 16, 80, 'L', f.date)
+        text(l.dateX, l.dateY, 18, 16, l.dateBox, l.dateAlign, f.date)
         // Small box next to the date: SAP sent the EAN with letters or spaces (only the digits are printed).
-        if (f.eanHadNonDigits) append("^FO${n(528)},${n(dateY + 2)}^GB${n(10)},${n(10)},${n(10)}^FS\n")
+        if (f.eanHadNonDigits) append("^FO${n(l.dateX - 16)},${n(l.dateY + 2)}^GB${n(10)},${n(10)},${n(10)}^FS\n")
 
         if (f.ean.isNotBlank()) {
-            val module = (4 * k).roundToInt().coerceAtLeast(2)
-            val height = n(118)
+            val module = (3 * k).roundToInt().coerceAtLeast(2)
+            val height = n(124)
             val x = ((pw - code128Modules(f.ean) * module) / 2).coerceAtLeast(n(10))
             append("^BY$module,2,$height\n")
-            append("^FO$x,${n(218)}^BCN,$height,N,N,N,A^FD${f.ean}^FS\n")
-            append("^FO0,${n(342)}^A0N,${n(42)},${n(40)}^FB$pw,1,0,C^FH\\^FD${zplText(f.ean)}^FS\n")
+            append("^FO$x,${n(l.barcodeY)}^BCN,$height,N,N,N,A^FD${f.ean}^FS\n")
+            append("^FO0,${n(l.numberY)}^A0N,${n(34)},${n(28)}^FB$pw,1,0,C^FH\\^FD${zplText(f.ean)}^FS\n")
         }
         append("^PQ1,0,1,Y\n^XZ")
     }

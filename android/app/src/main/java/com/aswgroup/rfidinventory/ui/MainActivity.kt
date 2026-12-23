@@ -96,7 +96,7 @@ fun App(vm: MainViewModel) {
                             Screen.COUNT -> active?.name ?: "Conteo"
                             Screen.LOCATE -> "Búsqueda de Artículo"
                             Screen.ENCODE -> "Grabar Etiquetas RFID"
-                            Screen.RECEIVE -> "Recibir Mercancía"
+                            Screen.RECEIVE -> "Recepción de PO"
                             Screen.PRINT -> "Imprimir Etiquetas"
                             Screen.SETTINGS -> "Configuración"
                             Screen.AUDIT -> "Auditar LPN WMS"
@@ -126,7 +126,7 @@ fun App(vm: MainViewModel) {
                 Screen.LOCATE -> LocateScreen(vm)
                 Screen.ENCODE -> EncodeScreen(vm)
                 Screen.SETTINGS -> SettingsScreen(vm)
-                Screen.RECEIVE -> ComingSoon("Recibir Mercancía", "Aquí se verificará con RFID la mercancía que llega (contra la entrega o el traslado esperado).")
+                Screen.RECEIVE -> ComingSoon("Recepción de PO", "Aquí se recibirán con RFID los PO de la tienda, contra lo pedido en Retail Pro. Estará disponible cuando el servidor esté conectado a Retail Pro.")
                 Screen.PRINT -> PrintScreen(vm)
                 Screen.AUDIT -> AuditScreen(vm)
             }
