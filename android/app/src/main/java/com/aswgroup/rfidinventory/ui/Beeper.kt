@@ -20,4 +20,17 @@ object Beeper {
         }
         tone?.startTone(t, 60)
     }
+
+    private var lastTag = 0L
+
+    /**
+     * Identificar RFID: short beep when new tags are read. At most one beep every 70 ms, so a burst of hundreds of
+     * tags sounds like a fast chirp instead of a blocked sound.
+     */
+    fun newTag() {
+        val now = System.currentTimeMillis()
+        if (now - lastTag < 70) return
+        lastTag = now
+        tone?.startTone(ToneGenerator.TONE_PROP_BEEP, 40)
+    }
 }

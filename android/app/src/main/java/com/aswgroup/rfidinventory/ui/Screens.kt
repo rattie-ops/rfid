@@ -52,6 +52,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.drawscope.rotate
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
@@ -166,6 +167,12 @@ fun CountScreen(vm: MainViewModel) {
     val showUid by vm.showUid.collectAsState()
     var confirmClear by remember { mutableStateOf(false) }
     val expected = progress?.expected_units ?: active?.expectedUnits ?: 0
+    // Beep while reading each time new tags appear (not when the screen opens with a saved count).
+    var lastUnique by remember { mutableStateOf(live.unique) }
+    LaunchedEffect(live.unique) {
+        if (busy && live.unique > lastUnique) Beeper.newTag()
+        lastUnique = live.unique
+    }
 
     Column(Modifier.fillMaxSize().padding(horizontal = 16.dp)) {
         if (zones.isNotEmpty()) {
@@ -321,21 +328,16 @@ fun LocateScreen(vm: MainViewModel) {
                 )
             }
             item {
-                val size = when { byUid -> 200.dp; compact -> 84.dp; else -> 130.dp }
+                val size = when { byUid -> 210.dp; compact -> 112.dp; else -> 160.dp }
                 Column(Modifier.fillMaxWidth().padding(top = 12.dp), horizontalAlignment = Alignment.CenterHorizontally) {
-                    Box(Modifier.size(size).background(lerpColor(p), CircleShape), contentAlignment = Alignment.Center) {
-                        Text(if (busy) "$p" else "—", fontSize = when { byUid -> 60.sp; compact -> 30.sp; else -> 44.sp },
-                            fontWeight = FontWeight.Bold, color = Color.White)
+                    ProximityRing(if (busy) p else null, size)
+                    val (hint, hintColor) = when {
+                        !busy -> "Presione BUSCAR o el gatillo" to Color.Gray
+                        !byUid && ui.units.isEmpty() -> "Buscando unidades de este EAN…" to Color.Gray
+                        else -> proximityWord(p) to proximityColor(p)
                     }
-                    Text(
-                        when {
-                            !busy -> "Presione BUSCAR o el gatillo"
-                            byUid -> "Más alto = más cerca · pitido más rápido"
-                            ui.units.isEmpty() -> "Buscando unidades de este EAN…"
-                            else -> "La unidad más cercana"
-                        },
-                        color = Color.Gray, fontSize = 13.sp, modifier = Modifier.padding(top = 6.dp),
-                    )
+                    Text(hint, color = hintColor, fontSize = if (hintColor == Color.Gray) 13.sp else 16.sp,
+                        fontWeight = if (hintColor == Color.Gray) FontWeight.Normal else FontWeight.Bold, modifier = Modifier.padding(top = 6.dp))
                 }
             }
             if (!byUid && ui.units.isNotEmpty()) {
@@ -353,7 +355,7 @@ fun LocateScreen(vm: MainViewModel) {
                     ) {
                         Text(u.epc, fontFamily = FontFamily.Monospace, fontSize = 12.sp, maxLines = 1, modifier = Modifier.weight(1f))
                         Box(Modifier.width(48.dp).height(8.dp).background(Color(0xFFE6E8EE), RoundedCornerShape(4.dp))) {
-                            Box(Modifier.fillMaxWidth(u.proximity / 100f).height(8.dp).background(MaterialThemePrimary(), RoundedCornerShape(4.dp)))
+                            Box(Modifier.fillMaxWidth(u.proximity / 100f).height(8.dp).background(proximityColor(u.proximity), RoundedCornerShape(4.dp)))
                         }
                         Text("${u.rssi} dBm", fontFamily = FontFamily.Monospace, fontSize = 12.sp, modifier = Modifier.width(60.dp), textAlign = TextAlign.End)
                     }
@@ -369,9 +371,64 @@ fun LocateScreen(vm: MainViewModel) {
     }
 }
 
-private fun lerpColor(p: Int): Color {
-    val t = (p.coerceIn(0, 100)) / 100f
-    return Color(red = 0.2f + 0.6f * t, green = 0.45f + 0.25f * (1 - t), blue = 0.75f * (1 - t))
+// Proximity colors: green (far) → yellow → orange → red (very close).
+private val P_GREEN = Color(0xFF1A7F37)
+private val P_YELLOW = Color(0xFFD4A017)
+private val P_ORANGE = Color(0xFFE8710A)
+private val P_RED = Color(0xFFCF222E)
+private val P_STOPS = listOf(0f to P_GREEN, 0.2f to P_GREEN, 0.5f to P_YELLOW, 0.75f to P_ORANGE, 1f to P_RED)
+
+/** Color of a proximity 0-100, the same scale as the ring. */
+private fun proximityColor(p: Int): Color {
+    val t = p.coerceIn(0, 100) / 100f
+    for (i in 0 until P_STOPS.size - 1) {
+        val (a, ca) = P_STOPS[i]
+        val (b, cb) = P_STOPS[i + 1]
+        if (t <= b) return androidx.compose.ui.graphics.lerp(ca, cb, if (b > a) (t - a) / (b - a) else 0f)
+    }
+    return P_RED
+}
+
+private fun proximityWord(p: Int) = when {
+    p < 30 -> "Lejos"
+    p < 60 -> "Acercándose"
+    p < 85 -> "Cerca"
+    else -> "¡Muy cerca!"
+}
+
+/**
+ * Ring that fills clockwise from the top as the tag gets closer, adding colors green → yellow → orange → red;
+ * the rest stays light gray. [p] = null → not searching ("—").
+ */
+@Composable
+private fun ProximityRing(p: Int?, size: androidx.compose.ui.unit.Dp) {
+    val value = (p ?: 0).coerceIn(0, 100)
+    val stroke = size * 0.11f
+    Box(Modifier.size(size), contentAlignment = Alignment.Center) {
+        androidx.compose.foundation.Canvas(Modifier.fillMaxSize()) {
+            val w = stroke.toPx()
+            val inset = w / 2
+            val arcSize = androidx.compose.ui.geometry.Size(this.size.width - w, this.size.height - w)
+            val topLeft = androidx.compose.ui.geometry.Offset(inset, inset)
+            val style = androidx.compose.ui.graphics.drawscope.Stroke(width = w)
+            drawArc(Color(0xFFE1E8F2), 0f, 360f, false, topLeft, arcSize, style = style)
+            if (value > 0) {
+                // The sweep gradient starts at 3 o'clock: rotate the drawing so the ring starts at the top.
+                rotate(-90f) {
+                    drawArc(
+                        brush = androidx.compose.ui.graphics.Brush.sweepGradient(*P_STOPS.toTypedArray(), center = center),
+                        startAngle = 0f, sweepAngle = 360f * value / 100f, useCenter = false,
+                        topLeft = topLeft, size = arcSize, style = style,
+                    )
+                }
+            }
+        }
+        Text(
+            if (p == null) "—" else "$value%",
+            fontSize = (size.value * 0.27f).sp, fontWeight = FontWeight.Bold,
+            color = if (p == null) Color.Gray else proximityColor(value),
+        )
+    }
 }
 
 // =================================================================== ENCODE
