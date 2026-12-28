@@ -873,16 +873,11 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
                         cancelled = { printCancel },
                     ).run()
                 }
-                // Log file per LPN in Descargas/InventarioRFID (same information as the old app's log).
-                val logName = "Impresion_${lpn.filter { it.isLetterOrDigit() }.ifEmpty { "LPN" }}_" +
-                    java.text.SimpleDateFormat("yyyyMMdd_HHmmss", java.util.Locale.US).format(java.util.Date()) + ".txt"
-                val saved = withContext(Dispatchers.IO) {
-                    runCatching { Downloads.save(ctx, logName, "text/plain", LabelPrintJob.logText(result).toByteArray()) }.isSuccess
-                }
+                // No log file on the TC (it filled Descargas): the result stays in the screen's history.
                 _print.update {
                     val base = it.copy(
                         printing = false, progress = "", ok = result.ok,
-                        result = result.message + if (saved) "\nRegistro: Descargas/InventarioRFID/$logName" else "",
+                        result = result.message,
                         history = (result.entries.asReversed() + it.history).take(150),
                     )
                     // Scanner mode: leave the screen ready for the next LPN.

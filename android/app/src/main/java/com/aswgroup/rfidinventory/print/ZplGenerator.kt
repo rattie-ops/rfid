@@ -100,7 +100,8 @@ object ZplGenerator {
             append("^FO${n(x)},${n(y)}^A0N,${n(h)},${n(w)}^FB${n(box)},1,0,$align^FH\\^FD${zplText(value)}^FS\n")
         }
 
-        append("^XA\n^MMT\n^PW$pw\n^LL${c.labelLengthDots}\n^LS0\n^CI28\n")
+        // No ^LS (label shift): it would reset the printer's "Left Position" on every label.
+        append("^XA\n^MMT\n^PW$pw\n^LL${c.labelLengthDots}\n^CI28\n")
         append("${c.speed.zplCommand}\n^MD${c.darkness.coerceIn(0, 30)}\n^LH0,0\n^PON\n")
         if (rfidBlock != null) append(rfidBlock)
 

@@ -59,6 +59,7 @@ class PrintTest {
         val zpl = ZplGenerator.generarZplRfid(item(false, 1), PrinterVisualConfig.rfidDefault("x"), epc)
         assertTrue(zpl.startsWith("^XA"))
         assertTrue(zpl.contains("^PW638") && zpl.contains("^LL390"))
+        assertFalse(zpl.contains("^LS"))
         assertTrue(zpl.contains("^RFW,E^FD48,1,5,8720117,013932,123456789^FS"))
         assertTrue(zpl.contains("^BXN,4,200,0,0,1,_,1^FD383732303131373133393332^FS"))   // DataMatrix = ASCII of 12 EAN digits
         assertTrue(zpl.contains("^FD8720117139326^FS"))
@@ -71,6 +72,7 @@ class PrintTest {
     @Test fun normalLabelHasNoRfidBlock() {
         val zpl = ZplGenerator.generarZplNormal(item(true, 1), PrinterVisualConfig.normalDefault("x"))
         assertTrue(zpl.contains("^PW673") && zpl.contains("^LL378"))
+        assertFalse(zpl.contains("^LS"))   // the printer's Left Position must not be reset
         assertTrue(zpl.contains("^BY3,2,124"))
         assertFalse(zpl.contains("^RFW"))
         assertFalse(zpl.contains("^BX"))

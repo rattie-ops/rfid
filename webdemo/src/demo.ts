@@ -15,7 +15,7 @@ type Result = { id: number; session_id: number; zone_id: number | null; gtin: st
 type TplVersion = { v: number; zpl: string; by: string; at: string | null; note: string };
 type DB = { seq: number; sites: Site[]; zones: Zone[]; products: Product[]; sessions: Sess[]; expected: Expected[]; reads: Read[]; results: Result[]; stock: Stock[]; templates?: Record<string, TplVersion[]> };
 
-const KEY = "asw-rfid-demo-v3";   // v3: diseños de etiqueta RFID 5.4×3.3 y normal 5.7×3.2
+const KEY = "asw-rfid-demo-v4";   // v4: diseños de etiqueta sin ^LS0
 const PREFIX = "7501234";
 let db: DB;
 
@@ -95,7 +95,7 @@ function load() {
   try {
     const raw = localStorage.getItem(KEY);
     if (raw) { db = JSON.parse(raw); db.stock ??= []; return; }
-    localStorage.removeItem("asw-rfid-demo-v1"); localStorage.removeItem("asw-rfid-demo-v2");   // old demo data
+    localStorage.removeItem("asw-rfid-demo-v1"); localStorage.removeItem("asw-rfid-demo-v2"); localStorage.removeItem("asw-rfid-demo-v3");   // old demo data
   } catch { /* ignore */ }
   seed();
 }
