@@ -101,7 +101,10 @@ object ZplGenerator {
         }
 
         // No ^LS (label shift): it would reset the printer's "Left Position" on every label.
-                append("^XA\n^MMT\n^PW${n(750)}\n^LL${c.labelLengthDots}\n^CI28\n")
+        // Print width 750 (6.35 cm at 300 DPI), wider than the label: the liner has ~5 mm before the label and the
+        // printer's Left Position (-50) moves the design onto the label; a print width equal to the label cut its right side.
+        // The design itself stays centered on the real label width (pw).
+        append("^XA\n^MMT\n^PW${n(750)}\n^LL${c.labelLengthDots}\n^CI28\n")
         append("${c.speed.zplCommand}\n^MD${c.darkness.coerceIn(0, 30)}\n^LH0,0\n^PON\n")
         if (rfidBlock != null) append(rfidBlock)
 
