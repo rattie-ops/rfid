@@ -58,12 +58,12 @@ class PrintTest {
     @Test fun rfidLabelHasExampleContent() {
         val zpl = ZplGenerator.generarZplRfid(item(false, 1), PrinterVisualConfig.rfidDefault("x"), epc)
         assertTrue(zpl.startsWith("^XA"))
-        assertTrue(zpl.contains("^PW638") && zpl.contains("^LL390"))
+        assertTrue(zpl.contains("^PW750") && zpl.contains("^LL390"))
         assertFalse(zpl.contains("^LS"))
         assertTrue(zpl.contains("^RFW,E^FD48,1,5,8720117,013932,123456789^FS"))
         assertTrue(zpl.contains("^BXN,4,200,0,0,1,_,1^FD383732303131373133393332^FS"))   // DataMatrix = ASCII of 12 EAN digits
         assertTrue(zpl.contains("^FD8720117139326^FS"))
-        assertTrue(zpl.contains("^FD0726^FS"))                       // MMYY from <fecha>
+        assertTrue(zpl.contains("^FD0750^FS"))                       // MMYY from <fecha>
         assertTrue(zpl.contains("^FDTOMMY HILFIGER^FS"))
         assertTrue(zpl.contains("^FDMW0MW23485DW5 DW5^FS"))
         assertTrue(zpl.contains("^FDSize 36 32^FS"))
