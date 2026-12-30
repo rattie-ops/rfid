@@ -71,7 +71,7 @@ class PrintTest {
 
     @Test fun normalLabelHasNoRfidBlock() {
         val zpl = ZplGenerator.generarZplNormal(item(true, 1), PrinterVisualConfig.normalDefault("x"))
-        assertTrue(zpl.contains("^PW673") && zpl.contains("^LL378"))
+        assertTrue(zpl.contains("^PW750") && zpl.contains("^LL378"))
         assertFalse(zpl.contains("^LS"))   // the printer's Left Position must not be reset
         assertTrue(zpl.contains("^BY3,2,124"))
         assertFalse(zpl.contains("^RFW"))
